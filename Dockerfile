@@ -27,7 +27,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
 
 # Stage 3: Minimal runtime
-FROM alpine:3.24
+FROM alpine:3.25
 
 WORKDIR /app
 
