@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
+	embeddedpostgres "github.com/fergusstrange/embedded-postgres/v2"
 
 	"mealplanner/internal/db"
 	appdb "mealplanner/internal/db"
