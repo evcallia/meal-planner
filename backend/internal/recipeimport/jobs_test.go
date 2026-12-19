@@ -1,0 +1,346 @@
+package recipeimport
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+)
+
+func newStore(t *testing.T) Store { return Store{Root: t.TempDir()} }
+
+func enqueue(t *testing.T, s Store) string {
+	t.Helper()
+	id, err := s.Enqueue(JobMeta{UserSub: "u1", Book: "Joy"}, [][]byte{[]byte("a"), []byte("b")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func move(t *testing.T, s Store, id, from, to string) {
+	t.Helper()
+	if err := os.Rename(filepath.Join(s.Root, from, id), filepath.Join(s.Root, to, id)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func write(t *testing.T, s Store, dir, id, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(s.Root, dir, id, name), []byte(content), 0o640); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func exists(s Store, dir, id, name string) bool {
+	_, err := os.Lstat(filepath.Join(s.Root, dir, id, name))
+	return err == nil
+}
+
+func TestEnqueueIsAtomic(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	if !idPattern.MatchString(id) {
+		t.Fatalf("bad id %q", id)
+	}
+	entries, err := os.ReadDir(filepath.Join(s.Root, "tmp"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("tmp not empty: %v %v", entries, err)
+	}
+	for _, f := range []string{"request.jsonl", "schema.json", "job.json", "1.jpg", "2.jpg"} {
+		if !exists(s, "queue", id, f) {
+			t.Errorf("missing %s", f)
+		}
+	}
+	for _, d := range []string{"work", "done", "archive"} {
+		if _, err := os.Stat(filepath.Join(s.Root, d)); err != nil {
+			t.Errorf("missing dir %s", d)
+		}
+	}
+}
+
+func TestEnqueueRejectsNoImages(t *testing.T) {
+	if _, err := newStore(t).Enqueue(JobMeta{}, nil); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestIDsSortInArrivalOrder(t *testing.T) {
+	s := newStore(t)
+	a := enqueue(t, s)
+	time.Sleep(1100 * time.Millisecond)
+	b := enqueue(t, s)
+	if !(a < b) {
+		t.Fatalf("%s !< %s", a, b)
+	}
+	jobs, err := s.List()
+	if err != nil || len(jobs) != 2 || jobs[0].ID != b {
+		t.Fatalf("want newest first: %+v %v", jobs, err)
+	}
+}
+
+func TestListStates(t *testing.T) {
+	s := newStore(t)
+	mk := func(dir string) string {
+		id := enqueue(t, s)
+		time.Sleep(2 * time.Millisecond)
+		move(t, s, id, "queue", dir)
+		return id
+	}
+	queued := enqueue(t, s)
+	reading := mk("work")
+	creating := mk("done")
+	errTxt := mk("done")
+	write(t, s, "done", errTxt, "error.txt", " claude not logged in\n")
+	failedTxt := mk("done")
+	write(t, s, "done", failedTxt, "error.txt", "ignored")
+	write(t, s, "done", failedTxt, "failed.txt", "gave up\n")
+	archived := mk("archive")
+	write(t, s, "archive", archived, "mealie.json", `{"slugs":["a","b"]}`)
+
+	// A tmp job reads as queued.
+	tmpID := "20200101T000000Z-deadbeef"
+	if err := os.MkdirAll(filepath.Join(s.Root, "tmp", tmpID), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	jobs, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Job{}
+	for _, j := range jobs {
+		got[j.ID] = j
+	}
+	check := func(id, state, errText string) {
+		t.Helper()
+		j, ok := got[id]
+		if !ok || j.State != state || j.Error != errText {
+			t.Errorf("%s: got %+v want state=%s error=%q", id, j, state, errText)
+		}
+	}
+	check(queued, "queued", "")
+	check(tmpID, "queued", "")
+	check(reading, "reading", "")
+	check(creating, "creating", "")
+	check(errTxt, "failed", "claude not logged in")
+	check(failedTxt, "failed", "gave up")
+	check(archived, "done", "")
+	if !reflect.DeepEqual(got[archived].Slugs, []string{"a", "b"}) {
+		t.Errorf("slugs: %v", got[archived].Slugs)
+	}
+	if m := got[queued].Meta; m.UserSub != "u1" || m.Book != "Joy" {
+		t.Errorf("meta: %+v", m)
+	}
+	if got[queued].CreatedAt.IsZero() {
+		t.Error("CreatedAt not set")
+	}
+}
+
+func TestDoneExcludesFailedTxt(t *testing.T) {
+	s := newStore(t)
+	a, b, c := enqueue(t, s), enqueue(t, s), enqueue(t, s)
+	for _, id := range []string{a, b, c} {
+		move(t, s, id, "queue", "done")
+	}
+	write(t, s, "done", b, "error.txt", "boom")
+	write(t, s, "done", c, "failed.txt", "boom")
+	jobs, err := s.Done()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, j := range jobs {
+		ids[j.ID] = true
+	}
+	if len(jobs) != 2 || !ids[a] || !ids[b] {
+		t.Fatalf("got %+v", jobs)
+	}
+}
+
+func TestRequeueClearsErrorsAndAttempts(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	junk := []string{"error.txt", "failed.txt", "mealie_error.txt", "mealie_tries", ".attempts", "result.json", "notified"}
+	for _, f := range junk {
+		write(t, s, "done", id, f, "x")
+	}
+	if err := s.Requeue(id); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range junk {
+		if exists(s, "queue", id, f) {
+			t.Errorf("%s survived", f)
+		}
+	}
+	for _, f := range []string{"request.jsonl", "job.json", "1.jpg"} {
+		if !exists(s, "queue", id, f) {
+			t.Errorf("%s lost", f)
+		}
+	}
+	if exists(s, "done", id, "job.json") {
+		t.Error("still in done")
+	}
+}
+
+func TestRequeueErrors(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	if err := s.Requeue(id); err != ErrNotFailed {
+		t.Fatalf("done without error: %v", err)
+	}
+	q := enqueue(t, s)
+	if err := s.Requeue(q); err != ErrNotFailed {
+		t.Fatalf("queued: %v", err)
+	}
+	if err := s.Requeue("20200101T000000Z-00000000"); err != ErrNotFound {
+		t.Fatalf("missing: %v", err)
+	}
+}
+
+func TestMarkMealieErrorCountsTries(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	for want := 1; want <= 3; want++ {
+		n, err := s.MarkMealieError(id, "msg"+string(rune('0'+want)))
+		if err != nil || n != want {
+			t.Fatalf("want %d got %d %v", want, n, err)
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(s.Root, "done", id, "mealie_error.txt"))
+	if string(b) != "msg3" {
+		t.Fatalf("mealie_error.txt = %q", b)
+	}
+}
+
+func TestFailAndArchive(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	if err := s.Fail(id, "nope"); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(s, "done", id, "failed.txt") {
+		t.Fatal("no failed.txt")
+	}
+	id2 := enqueue(t, s)
+	move(t, s, id2, "queue", "done")
+	if err := s.Archive(id2, []string{"x"}); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(s, "archive", id2, "mealie.json") || exists(s, "done", id2, "job.json") {
+		t.Fatal("archive wrong")
+	}
+}
+
+func TestReadResultAndImages(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	write(t, s, "done", id, "result.json", `{"contains_recipe":true,"recipes":[{"name":"Soup"}]}`)
+	r, err := s.ReadResult(id)
+	if err != nil || !r.ContainsRecipe || r.Recipes[0].Name != "Soup" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	imgs, err := s.Images(id)
+	if err != nil || len(imgs) != 2 || string(imgs[0]) != "a" || string(imgs[1]) != "b" {
+		t.Fatalf("%q %v", imgs, err)
+	}
+}
+
+func TestPruneRemovesOnlyOldArchive(t *testing.T) {
+	s := newStore(t)
+	oldID, newID, doneID := enqueue(t, s), enqueue(t, s), enqueue(t, s)
+	for _, id := range []string{oldID, newID} {
+		move(t, s, id, "queue", "archive")
+	}
+	move(t, s, doneID, "queue", "done")
+	old := time.Now().UTC().Add(-48 * time.Hour).Format(time.RFC3339)
+	write(t, s, "archive", oldID, "job.json", `{"id":"`+oldID+`","created_at":"`+old+`"}`)
+	write(t, s, "done", doneID, "job.json", `{"id":"`+doneID+`","created_at":"`+old+`"}`)
+	if err := s.Prune(24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if exists(s, "archive", oldID, "job.json") {
+		t.Error("old archive kept")
+	}
+	if !exists(s, "archive", newID, "job.json") || !exists(s, "done", doneID, "job.json") {
+		t.Error("removed too much")
+	}
+}
+
+func TestPruneFallsBackToMtime(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "archive")
+	if err := os.Remove(filepath.Join(s.Root, "archive", id, "job.json")); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(filepath.Join(s.Root, "archive", id), past, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prune(24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(s.Root, "archive", id)); err == nil {
+		t.Error("not pruned")
+	}
+}
+
+func TestInvalidIDsRejected(t *testing.T) {
+	s := newStore(t)
+	for _, id := range []string{"", "..", "../x", "20200101T000000Z-deadbeef/..", "20200101T000000Z-DEADBEEF", "x"} {
+		if _, err := s.ReadResult(id); err != ErrInvalidID {
+			t.Errorf("ReadResult(%q): %v", id, err)
+		}
+		if _, err := s.Images(id); err != ErrInvalidID {
+			t.Errorf("Images(%q): %v", id, err)
+		}
+		if _, err := s.MarkMealieError(id, "x"); err != ErrInvalidID {
+			t.Errorf("MarkMealieError(%q): %v", id, err)
+		}
+		if err := s.Fail(id, "x"); err != ErrInvalidID {
+			t.Errorf("Fail(%q): %v", id, err)
+		}
+		if err := s.Archive(id, nil); err != ErrInvalidID {
+			t.Errorf("Archive(%q): %v", id, err)
+		}
+		if err := s.Requeue(id); err != ErrInvalidID {
+			t.Errorf("Requeue(%q): %v", id, err)
+		}
+	}
+}
+
+func TestSymlinksSkipped(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	secret := filepath.Join(t.TempDir(), "secret")
+	os.WriteFile(secret, []byte(`{"contains_recipe":true}`), 0o600)
+	if err := os.Symlink(secret, filepath.Join(s.Root, "done", id, "result.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReadResult(id); err == nil {
+		t.Error("followed symlinked result.json")
+	}
+	// Symlinked error.txt must not mark the job failed or leak its target.
+	os.Symlink(secret, filepath.Join(s.Root, "done", id, "error.txt"))
+	jobs, _ := s.List()
+	if len(jobs) != 1 || jobs[0].Error != "" {
+		t.Errorf("leaked: %+v", jobs)
+	}
+	// Symlinked job dirs are skipped entirely.
+	other := t.TempDir()
+	if err := os.Symlink(other, filepath.Join(s.Root, "queue", "20200101T000000Z-aaaaaaaa")); err != nil {
+		t.Fatal(err)
+	}
+	jobs, _ = s.List()
+	if len(jobs) != 1 {
+		t.Errorf("symlinked dir listed: %+v", jobs)
+	}
+}
