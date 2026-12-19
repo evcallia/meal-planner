@@ -12,20 +12,43 @@ export class AuthError extends Error {
   }
 }
 
-async function fetchAPI<T>(path: string, options?: RequestInit): Promise<T> {
+export class ApiError extends Error {
+  status: number;
+  detail: string | null;
+  constructor(status: number, detail: string | null = null) {
+    super(`API error: ${status}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function errorDetail(response: Response): Promise<string | null> {
+  try {
+    const body = await response.json();
+    return typeof body?.detail === 'string' ? body.detail : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchAPI<T>(path: string, options?: RequestInit, timeoutMs: number = API_TIMEOUT): Promise<T> {
   const method = options?.method ?? 'GET';
   const requestStart = perfNow();
   let response: Response;
 
   // Create an AbortController for timeout
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  // A FormData body needs the browser to set the multipart Content-Type (with boundary).
+  const isMultipart = typeof FormData !== 'undefined' && options?.body instanceof FormData;
 
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...options,
       headers: {
-        'Content-Type': 'application/json',
+        ...(isMultipart ? {} : { 'Content-Type': 'application/json' }),
         'X-Source-Id': SOURCE_ID,
         ...options?.headers,
       },
@@ -73,7 +96,7 @@ async function fetchAPI<T>(path: string, options?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new Error(`API error: ${response.status}`);
+    throw new ApiError(response.status, await errorDetail(response));
   }
 
   if (response.status === 204) {
@@ -900,4 +923,32 @@ export async function setRecipeKeeperPaused(paused: boolean): Promise<RecipeKeep
     method: 'PUT',
     body: JSON.stringify({ paused }),
   });
+}
+
+export type RecipeImportState = 'queued' | 'reading' | 'creating' | 'failed' | 'done';
+
+export interface RecipeImportJob {
+  id: string;
+  state: RecipeImportState;
+  book: string | null;
+  error: string | null;
+  created_at: string;
+  recipe_urls: string[];
+}
+
+const RECIPE_IMPORT_UPLOAD_TIMEOUT = 120000;
+
+export async function uploadRecipeImport(images: Blob[], book: string): Promise<{ id: string }> {
+  const form = new FormData();
+  images.forEach((image, i) => form.append('images', image, `page-${i + 1}.jpg`));
+  if (book) form.append('book', book);
+  return fetchAPI<{ id: string }>('/recipe-imports', { method: 'POST', body: form }, RECIPE_IMPORT_UPLOAD_TIMEOUT);
+}
+
+export async function listRecipeImports(): Promise<RecipeImportJob[]> {
+  return fetchAPI<RecipeImportJob[]>('/recipe-imports');
+}
+
+export async function retryRecipeImport(id: string): Promise<void> {
+  return fetchAPI<void>(`/recipe-imports/${encodeURIComponent(id)}/retry`, { method: 'POST' });
 }

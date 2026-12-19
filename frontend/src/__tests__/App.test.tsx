@@ -32,6 +32,10 @@ vi.mock('../components/MealIdeasPanel', () => ({
   )),
 }));
 
+vi.mock('../components/RecipeImportView', () => ({
+  RecipeImportView: vi.fn(() => <div data-testid="recipe-import-view" />),
+}));
+
 vi.mock('../components/PantryPanel', () => ({
   PantryPanel: vi.fn(() => <div data-testid="pantry-panel" />),
 }));
@@ -600,7 +604,7 @@ describe('Features setting', () => {
   });
 
   // The nav order is the canonical one; Settings → Features mirrors it.
-  it('renders the tabs in order: Meals, Pantry, Grocery, Lists, Tasks', async () => {
+  it('renders the tabs in order: Meals, Pantry, Grocery, Lists, Tasks, Import', async () => {
     const mockUser = { sub: 'u1', name: 'Test User', email: 'test@example.com' };
     vi.mocked(getCurrentUser).mockResolvedValue(mockUser);
     vi.mocked(useSettings).mockReturnValue({
@@ -616,7 +620,7 @@ describe('Features setting', () => {
     });
     const labels = Array.from(screen.getByRole('navigation').querySelectorAll('button span'))
       .map(el => el.textContent);
-    expect(labels).toEqual(['Meals', 'Pantry', 'Grocery', 'Lists', 'Tasks']);
+    expect(labels).toEqual(['Meals', 'Pantry', 'Grocery', 'Lists', 'Tasks', 'Import']);
   });
 });
 
@@ -770,5 +774,33 @@ describe('grocery off-tab cache warmer', () => {
       const saved = lastCall?.find(i => i.id === 'i1');
       expect(saved?.recipes).toEqual([{ id: 'r1', title: 'Fig Cocktail' }]);
     });
+  });
+});
+
+describe('Recipe import page', () => {
+  const user = { sub: 'u1', name: 'Test User', email: 'test@example.com' };
+
+  beforeEach(() => {
+    vi.mocked(getCurrentUser).mockResolvedValue(user);
+    vi.mocked(useSettings).mockReturnValue({
+      settings: { showItemizedColumn: true, showMealIdeas: true, compactView: false, textScaleStandard: 1, textScaleCompact: 1 },
+      updateSettings: vi.fn(),
+    } as any);
+  });
+
+  afterEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('opens from the "Import recipe" nav entry', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Import recipe' }));
+    expect(await screen.findByTestId('recipe-import-view')).toBeInTheDocument();
+  });
+
+  it('opens directly on /?view=recipe-import', async () => {
+    window.history.replaceState({}, '', '/?view=recipe-import');
+    render(<App />);
+    expect(await screen.findByTestId('recipe-import-view')).toBeInTheDocument();
   });
 });

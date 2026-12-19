@@ -32,6 +32,9 @@ export interface Settings {
   // Lists tab (packing) edits. Same per-list override namespace as the
   // tracker: settings.listNotifyOverrides[listId].edits.
   notifyTravelEdits: boolean;
+  // Recipe import finished/failed. Unlike the others this defaults ON (the
+  // server treats a missing key as on).
+  notifyRecipeImport: boolean;
   // Re-notify daily (max once per 24h) while a task stays due.
   notifyListsDueRepeat: boolean;
   // Daily digest: ONE summary of everything due at a configured local time,
@@ -104,6 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyListEdits: false,
   notifyListsDue: false,
   notifyTravelEdits: false,
+  notifyRecipeImport: true,
   notifyListsDueRepeat: false,
   notifyListsDueDigest: false,
   notifyListsDueDigestTime: '08:00',

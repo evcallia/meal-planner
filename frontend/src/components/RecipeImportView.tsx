@@ -1,0 +1,259 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ApiError,
+  listRecipeImports,
+  retryRecipeImport,
+  uploadRecipeImport,
+  type RecipeImportJob,
+  type RecipeImportState,
+} from '../api/client';
+import { resizeToJpeg } from '../lib/resizeImage';
+
+const MAX_PAGES = 8;
+const POLL_MS = 3000;
+const BOOK_KEY = 'recipeImport.book';
+const ACTIVE_STATES: RecipeImportState[] = ['queued', 'reading', 'creating'];
+
+const STATE_LABELS: Record<Exclude<RecipeImportState, 'failed'>, string> = {
+  queued: 'Waiting',
+  reading: 'Reading pages',
+  creating: 'Adding to Mealie',
+  done: 'Added',
+};
+
+interface Page {
+  id: number;
+  file: File;
+  url: string;
+}
+
+function readSavedBook(): string {
+  try {
+    return localStorage.getItem(BOOK_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function RecipeImportView() {
+  const [pages, setPages] = useState<Page[]>([]);
+  const [book, setBook] = useState(readSavedBook);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [jobs, setJobs] = useState<RecipeImportJob[]>([]);
+  const [disabled, setDisabled] = useState(false);
+  const nextId = useRef(0);
+  const pagesRef = useRef<Page[]>([]);
+  pagesRef.current = pages;
+  const mounted = useRef(true);
+
+  const refresh = useCallback(async () => {
+    try {
+      const list = await listRecipeImports();
+      if (!mounted.current) return;
+      setJobs(list);
+      setDisabled(false);
+    } catch (e) {
+      if (!mounted.current) return;
+      if (e instanceof ApiError && e.status === 404) setDisabled(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    refresh();
+    return () => {
+      mounted.current = false;
+      pagesRef.current.forEach(p => URL.revokeObjectURL(p.url));
+    };
+  }, [refresh]);
+
+  const hasActive = jobs.some(j => ACTIVE_STATES.includes(j.state));
+  useEffect(() => {
+    if (!hasActive || disabled) return;
+    const timer = setInterval(refresh, POLL_MS);
+    return () => clearInterval(timer);
+  }, [hasActive, disabled, refresh]);
+
+  const handlePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (picked.length === 0) return;
+    setPages(prev => {
+      const room = MAX_PAGES - prev.length;
+      const added = picked.slice(0, Math.max(0, room)).map(file => ({
+        id: nextId.current++,
+        file,
+        url: URL.createObjectURL(file),
+      }));
+      return [...prev, ...added];
+    });
+  };
+
+  const removePage = (id: number) => {
+    const page = pages.find(p => p.id === id);
+    if (page) URL.revokeObjectURL(page.url);
+    setPages(prev => prev.filter(p => p.id !== id));
+  };
+
+  const handleSubmit = async () => {
+    if (pages.length === 0 || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    const trimmedBook = book.trim();
+    try {
+      localStorage.setItem(BOOK_KEY, trimmedBook);
+    } catch { /* storage unavailable */ }
+    try {
+      const blobs: Blob[] = [];
+      for (const page of pages) {
+        blobs.push(await resizeToJpeg(page.file));
+      }
+      await uploadRecipeImport(blobs, trimmedBook);
+      if (!mounted.current) return;
+      pages.forEach(p => URL.revokeObjectURL(p.url));
+      setPages([]);
+      refresh();
+    } catch (e) {
+      if (!mounted.current) return;
+      if (e instanceof ApiError && e.status === 404) {
+        setDisabled(true);
+      } else if (e instanceof ApiError && e.detail) {
+        setError(e.detail);
+      } else if (e instanceof ApiError && e.status === 413) {
+        setError('Upload too large');
+      } else {
+        setError('Upload failed. Check your connection and try again.');
+      }
+    } finally {
+      if (mounted.current) setSubmitting(false);
+    }
+  };
+
+  const handleRetry = async (id: string) => {
+    try {
+      await retryRecipeImport(id);
+    } catch { /* state shown by the refreshed list */ }
+    refresh();
+  };
+
+  if (disabled) {
+    return (
+      <p className="py-8 text-center text-gray-500 dark:text-gray-400">
+        Recipe import isn't enabled on this server
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-6 py-4">
+      <section className="rounded-lg bg-white dark:bg-gray-800 shadow p-4 space-y-3">
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="recipe-import-book">
+          Book
+        </label>
+        <input
+          id="recipe-import-book"
+          type="text"
+          maxLength={100}
+          value={book}
+          onChange={e => setBook(e.target.value)}
+          placeholder="Optional"
+          className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-base text-gray-900 dark:text-gray-100"
+        />
+
+        <label className="block">
+          <span className="sr-only">Choose photos</span>
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={handlePick}
+            disabled={submitting || pages.length >= MAX_PAGES}
+            className="block w-full text-sm text-gray-700 dark:text-gray-300"
+          />
+        </label>
+
+        {pages.length > 0 && (
+          <ul className="grid grid-cols-4 gap-2">
+            {pages.map((page, i) => (
+              <li key={page.id} className="relative">
+                <img
+                  src={page.url}
+                  alt={`Page ${i + 1}`}
+                  className="w-full aspect-[3/4] object-cover rounded-md"
+                />
+                <button
+                  type="button"
+                  aria-label={`Remove page ${i + 1}`}
+                  onClick={() => removePage(page.id)}
+                  disabled={submitting}
+                  className="absolute top-1 right-1 h-6 w-6 rounded-full bg-black/60 text-white text-sm leading-6"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {pages.length >= MAX_PAGES && (
+          <p className="text-sm text-gray-500 dark:text-gray-400">Maximum of {MAX_PAGES} pages per import</p>
+        )}
+        {error && <p className="text-sm text-red-500" role="alert">{error}</p>}
+
+        <button
+          type="button"
+          onClick={handleSubmit}
+          disabled={pages.length === 0 || submitting}
+          className="w-full rounded-md bg-blue-600 px-4 py-2 font-medium text-white disabled:opacity-50"
+        >
+          {submitting ? 'Uploading…' : 'Submit'}
+        </button>
+      </section>
+
+      {jobs.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Imports</h2>
+          <ul className="space-y-2">
+            {jobs.map(job => (
+              <li key={job.id} className="rounded-lg bg-white dark:bg-gray-800 shadow p-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  {job.book && (
+                    <div className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{job.book}</div>
+                  )}
+                  <div className="text-sm text-gray-600 dark:text-gray-400 break-words">
+                    {job.state === 'failed' ? `Failed: ${job.error ?? 'Unknown error'}` : STATE_LABELS[job.state]}
+                  </div>
+                </div>
+                {job.state === 'failed' && (
+                  <button
+                    type="button"
+                    onClick={() => handleRetry(job.id)}
+                    className="shrink-0 rounded-md border border-gray-300 dark:border-gray-600 px-3 py-1 text-sm"
+                  >
+                    Retry
+                  </button>
+                )}
+                {job.state === 'done' && (
+                  <div className="shrink-0 flex flex-col items-end gap-1">
+                    {job.recipe_urls.map(url => (
+                      <a
+                        key={url}
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm text-blue-600 dark:text-blue-400 underline"
+                      >
+                        Open in Mealie
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}

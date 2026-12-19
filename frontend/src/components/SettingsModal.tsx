@@ -1297,6 +1297,12 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
                   onChange={() => onUpdate({ notifyTravelEdits: !settings.notifyTravelEdits })}
                 />
                 <NotifyToggle
+                  label="Recipe imports"
+                  description="When a recipe import finishes or fails"
+                  checked={settings.notifyRecipeImport !== false}
+                  onChange={() => onUpdate({ notifyRecipeImport: settings.notifyRecipeImport === false })}
+                />
+                <NotifyToggle
                   label="Task edits"
                   description="When someone updates a task group shared with you (mute individual groups from their menus)"
                   checked={settings.notifyListEdits}

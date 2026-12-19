@@ -6,6 +6,7 @@ import { MealIdeasPanel } from './components/MealIdeasPanel';
 import { GroceryListView } from './components/GroceryListView';
 import { ListsView } from './components/ListsView';
 import { PackingListsView } from './components/PackingListsView';
+import { RecipeImportView } from './components/RecipeImportView';
 import { StatusChip, StatusToast } from './components/StatusBar';
 import { ReAuthModal } from './components/ReAuthModal';
 import { LoginScreen } from './components/LoginScreen';
@@ -39,12 +40,14 @@ import { UndoProvider, useUndo } from './contexts/UndoContext';
 // localStorage and mirrored by the settings keys below. Display names differ:
 // 'lists' is the tracker, shown as **Tasks**; 'travel' is the packing feature,
 // shown as **Lists**.
-type Page = 'meals' | 'pantry' | 'grocery' | 'lists' | 'travel';
+type Page = 'meals' | 'pantry' | 'grocery' | 'lists' | 'travel' | 'recipe-import';
 
 // Order here drives the Settings → Features list and the first-enabled-tab
 // fallback; it matches the bottom nav: Meals, Pantry, Grocery, Lists, Tasks.
-const ALL_PAGES: Page[] = ['meals', 'pantry', 'grocery', 'travel', 'lists'];
-const PAGE_FEATURE_KEYS: Record<Page, 'featureMeals' | 'featurePantry' | 'featureGrocery' | 'featureLists' | 'featureTravel'> = {
+// 'recipe-import' has no Features toggle: it is always reachable from the nav.
+type FeaturePage = Exclude<Page, 'recipe-import'>;
+const ALL_PAGES: FeaturePage[] = ['meals', 'pantry', 'grocery', 'travel', 'lists'];
+const PAGE_FEATURE_KEYS: Record<FeaturePage, 'featureMeals' | 'featurePantry' | 'featureGrocery' | 'featureLists' | 'featureTravel'> = {
   meals: 'featureMeals',
   pantry: 'featurePantry',
   grocery: 'featureGrocery',
@@ -212,7 +215,7 @@ function BottomNav({ currentPage, onChange, groceryCount, hidden, pages }: { cur
       {/* backdrop-filter lives on this inner (non-fixed) layer — on iOS a fixed
           element that itself has backdrop-filter detaches and drifts during
           momentum scroll. Keeping the fixed element filter-free keeps it locked. */}
-      <div className="glass-nav rounded-full px-6 flex gap-7">
+      <div className="glass-nav rounded-full px-5 flex gap-5">
         {pages.includes('meals') && (
           <button
             onClick={() => onChange('meals')}
@@ -300,6 +303,22 @@ function BottomNav({ currentPage, onChange, groceryCount, hidden, pages }: { cur
             <span className="text-xs mt-0.5 font-medium">Tasks</span>
           </button>
         )}
+        <button
+          onClick={() => onChange('recipe-import')}
+          aria-label="Import recipe"
+          className={`flex flex-col items-center py-2 transition-colors ${
+            currentPage === 'recipe-import'
+              ? 'text-blue-600 dark:text-blue-400'
+              : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+          }`}
+        >
+          {/* Camera icon */}
+          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span className="text-xs mt-0.5 font-medium">Import</span>
+        </button>
       </div>
     </nav>
   );
@@ -642,8 +661,10 @@ function AppContent() {
   const [showSettings, setShowSettings] = useState(false);
   const [showActivity, setShowActivity] = useState(false);
   const [currentPage, setCurrentPage] = useState<Page>(() => {
+    // Push notifications deep-link here with /?view=recipe-import.
+    if (new URLSearchParams(window.location.search).get('view') === 'recipe-import') return 'recipe-import';
     const saved = sessionStorage.getItem('meal-planner-tab');
-    if (saved === 'meals' || saved === 'pantry' || saved === 'grocery' || saved === 'lists' || saved === 'travel') return saved;
+    if (saved === 'meals' || saved === 'pantry' || saved === 'grocery' || saved === 'lists' || saved === 'travel' || saved === 'recipe-import') return saved;
     return 'meals';
   });
   const [groceryCount, setGroceryCount] = useState(() => {
@@ -685,7 +706,7 @@ function AppContent() {
   // If the current tab's feature was just disabled (possibly from another
   // device via settings sync), land on the first enabled tab.
   useEffect(() => {
-    if (!visiblePages.includes(currentPage)) {
+    if (currentPage !== 'recipe-import' && !visiblePages.includes(currentPage)) {
       handlePageChange(visiblePages[0]);
     }
   }, [visiblePages, currentPage, handlePageChange]);
@@ -1695,6 +1716,15 @@ function AppContent() {
             onShowActivity={() => { activity.load(); setShowActivity(true); }}
             updateAvailable={updateAvailable}
           />
+        </UndoProvider>
+      )}
+
+      {currentPage === 'recipe-import' && (
+        <UndoProvider id="recipe-import">
+          <PageHeader title="Import recipe" user={user} onShowSettings={() => setShowSettings(true)} status={status} pendingCount={pendingCount} updateAvailable={updateAvailable} unseenActivity={showActivity ? 0 : activity.unseenCount + (recipeKeeperErrorActive ? 1 : 0)} onShowActivity={() => { activity.load(); setShowActivity(true); }} />
+          <main className="flex-1 max-w-lg mx-auto w-full px-4 pb-28">
+            <RecipeImportView />
+          </main>
         </UndoProvider>
       )}
 
