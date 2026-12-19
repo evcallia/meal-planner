@@ -21,11 +21,25 @@ func TestHeadersBecomeCapsNotes(t *testing.T) {
 	}
 }
 
+func item(s string) Ingredient   { return Ingredient{Kind: "item", Text: s} }
+func header(s string) Ingredient { return Ingredient{Kind: "header", Text: s} }
+
 func TestStepOneIsIngredientLinesJoined(t *testing.T) {
-	r := RecipeResult{IngredientLines: []string{"1 cup flour", "2 eggs"}, Steps: []string{"Mix", "Bake"}}
+	r := RecipeResult{IngredientLines: []Ingredient{item("1 cup flour"), item("2 eggs")}, Steps: []string{"Mix", "Bake"}}
 	got := ToMealie(r, "").Steps
-	want := []string{"1 cup flour\n2 eggs", "Mix", "Bake"}
+	want := []string{"- 1 cup flour\n- 2 eggs", "Mix", "Bake"}
 	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestStepOneSectionsSeparatedByBlankLine(t *testing.T) {
+	r := RecipeResult{IngredientLines: []Ingredient{
+		header("Crumb Topping"), item("1/2 cup flour"), item(" "),
+		header("Icing"), item("3/4 cup powdered sugar"), item("1 tbsp milk"),
+	}}
+	want := "Crumb Topping\n- 1/2 cup flour\n\nIcing\n- 3/4 cup powdered sugar\n- 1 tbsp milk"
+	if got := ToMealie(r, "").Steps[0]; got != want {
 		t.Fatalf("got %q want %q", got, want)
 	}
 }
@@ -38,8 +52,8 @@ func TestStepOneOmittedWithoutLines(t *testing.T) {
 }
 
 func TestStepOneFixesMixedNumbers(t *testing.T) {
-	r := RecipeResult{IngredientLines: []string{"11/2 cups flour"}}
-	if got := ToMealie(r, "").Steps[0]; got != "1 1/2 cups flour" {
+	r := RecipeResult{IngredientLines: []Ingredient{item("11/2 cups flour")}}
+	if got := ToMealie(r, "").Steps[0]; got != "- 1 1/2 cups flour" {
 		t.Fatalf("got %q", got)
 	}
 }

@@ -15,7 +15,7 @@ type RecipeResult struct {
 	CookTime        *string      `json:"cook_time"`
 	TotalTime       *string      `json:"total_time"`
 	Description     *string      `json:"description"`
-	IngredientLines []string     `json:"ingredient_lines"`
+	IngredientLines []Ingredient `json:"ingredient_lines"`
 	Ingredients     []Ingredient `json:"ingredients"`
 	Steps           []string     `json:"steps"`
 	DishPhoto       *DishPhoto   `json:"dish_photo"`

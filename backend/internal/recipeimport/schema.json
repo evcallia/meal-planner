@@ -18,7 +18,18 @@
           "cook_time": {"type": ["string", "null"]},
           "total_time": {"type": ["string", "null"]},
           "description": {"type": ["string", "null"]},
-          "ingredient_lines": {"type": "array", "items": {"type": "string"}},
+          "ingredient_lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "text"],
+              "properties": {
+                "kind": {"type": "string", "enum": ["header", "item"]},
+                "text": {"type": "string"}
+              }
+            }
+          },
           "ingredients": {
             "type": "array",
             "items": {

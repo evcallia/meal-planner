@@ -70,12 +70,8 @@ func ToMealie(r RecipeResult, book string) MealieRecipe {
 		m.Ingredients = append(m.Ingredients, text)
 	}
 
-	if len(r.IngredientLines) > 0 {
-		fixed := make([]string, len(r.IngredientLines))
-		for i, l := range r.IngredientLines {
-			fixed[i] = FixMixedNumbers(l)
-		}
-		m.Steps = append(m.Steps, strings.Join(fixed, "\n"))
+	if s := ingredientStep(r.IngredientLines); s != "" {
+		m.Steps = append(m.Steps, s)
 	}
 	m.Steps = append(m.Steps, r.Steps...)
 
@@ -84,4 +80,25 @@ func ToMealie(r RecipeResult, book string) MealieRecipe {
 		m.Tags = append(m.Tags, "incomplete")
 	}
 	return m
+}
+
+// ingredientStep renders the printed lines as Markdown: "- " items, each
+// header on its own line with a blank line before every section but the first.
+func ingredientStep(lines []Ingredient) string {
+	var b strings.Builder
+	for _, l := range lines {
+		text := strings.TrimSpace(FixMixedNumbers(l.Text))
+		if text == "" {
+			continue
+		}
+		if l.Kind == "header" {
+			if b.Len() > 0 {
+				b.WriteString("\n")
+			}
+			b.WriteString(text + "\n")
+			continue
+		}
+		b.WriteString("- " + text + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
 }

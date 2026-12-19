@@ -1,6 +1,6 @@
 The attached images are photos of one or more cookbook pages, in page order. Transcribe every recipe on them.
 
-- ingredient_lines: each ingredient line exactly as printed, including quantity, unit and preparation. Write mixed numbers with a space ("1 1/2", "2 3/4"); never "11/2". Include sub-recipe headings ("For the sauce") as their own line.
+- ingredient_lines: each ingredient line exactly as printed, including quantity, unit and preparation. Write mixed numbers with a space ("1 1/2", "2 3/4"); never "11/2". A sub-recipe heading ("For the sauce") is its own entry with kind = header, as printed; every other line has kind = item.
 - steps: each instruction step as printed, without its number. A recipe that continues on a page that was not included is still returned, with incomplete = true.
 - page: the printed page number, if visible.
 - dish_photo: the bounding box of a photo of the finished dish, if a page shows one; otherwise null.

@@ -9,7 +9,7 @@
       "cook_time": "25 minutes",
       "total_time": "35 minutes",
       "description": null,
-      "ingredient_lines": ["For the sauce", "2 tbs honey", "1 1/2 lb chicken thighs"],
+      "ingredient_lines": [{"kind": "header", "text": "For the sauce"}, {"kind": "item", "text": "2 tbs honey"}, {"kind": "item", "text": "1 1/2 lb chicken thighs"}],
       "ingredients": [
         {"kind": "header", "text": "SAUCE"},
         {"kind": "item", "text": "Honey"},
