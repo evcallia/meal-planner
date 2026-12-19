@@ -10,11 +10,12 @@ The attached images are photos of one or more cookbook pages, in page order. Tra
 
 ingredients follow these rules:
 - One entry per ingredient: capitalized, with no quantity or unit.
-- If there are several of an item, add a duplicate entry for each (2 apples -> Apple, Apple; 2 cans salmon -> Canned Salmon, Canned Salmon). If it comes in bulk or a pack, use one plural entry instead (3 eggs -> Eggs).
+- If there are several of an item bought one at a time (whole produce, cans, jars, bottles), add a duplicate entry for each (2 apples -> Apple, Apple; 2 cans salmon -> Canned Salmon, Canned Salmon).
+- If it is sold in a pack, bag, loaf, bunch or head, or is a part of one, use one plural entry instead: 3 eggs -> Eggs; 4 burger buns -> Burger Buns; 4 slices bread -> Bread; 3 cloves garlic -> Garlic; 5 artichoke hearts -> Artichoke Hearts; 4 green onions -> Green Onions; 2 bay leaves -> Bay Leaves.
 - Section headers become kind "header": all caps, simplified where possible ("For the sauce" -> SAUCE).
 - Strip brand names.
 - No leading or trailing whitespace.
 - Whenever yogurt or sour cream is listed, append "/Cottage Cheese" (Greek Yogurt/Cottage Cheese).
-- Keep alternatives as written (Honey or Syrup).
+- Keep alternatives as written (Honey or Syrup), naming each form: "2 garlic cloves or 1 tsp garlic powder" -> Garlic or Garlic Powder. Never repeat the same name (no "Garlic or Garlic"); if both alternatives are the same ingredient, write it once.
 
-Example: "1 cup Thrive Market orange juice / 1 tsp oregano / 2 apples / 1 cup plain Greek yogurt / For the sauce / 2 tbs honey or syrup" becomes items Orange Juice, Oregano, Apple, Apple, Greek Yogurt/Cottage Cheese, header SAUCE, item Honey or Syrup.
+Example: "1 cup Thrive Market orange juice / 1 tsp oregano / 2 apples / 3 cloves garlic / 1 cup plain Greek yogurt / For the sauce / 2 tbs honey or syrup" becomes items Orange Juice, Oregano, Apple, Apple, Garlic, Greek Yogurt/Cottage Cheese, header SAUCE, item Honey or Syrup.
