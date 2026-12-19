@@ -138,6 +138,19 @@ describe('RecipeImportView submit', () => {
   });
 });
 
+describe('RecipeImportView double submit', () => {
+  it('creates only one job for two rapid Submit taps', async () => {
+    render(<RecipeImportView />);
+    await waitFor(() => expect(mockList).toHaveBeenCalled());
+    pick(files('a'));
+    const btn = screen.getByRole('button', { name: 'Submit' });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    await waitFor(() => expect(mockUpload).toHaveBeenCalled());
+    expect(mockUpload).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('RecipeImportView status list', () => {
   it('shows the disabled message on 404', async () => {
     mockList.mockRejectedValue(new ApiError(404, null));
@@ -195,5 +208,27 @@ describe('RecipeImportView status list', () => {
       expect(l).toHaveAttribute('target', '_blank');
       expect(l).toHaveAttribute('rel', expect.stringContaining('noopener'));
     });
+  });
+
+  it('skips a poll tick while a GET is still pending', async () => {
+    vi.useFakeTimers();
+    let release: (v: RecipeImportJob[]) => void = () => {};
+    mockList.mockResolvedValueOnce([job({ state: 'queued' })]);
+    mockList.mockImplementationOnce(() => new Promise<RecipeImportJob[]>(r => { release = r; }));
+    render(<RecipeImportView />);
+    await act(async () => {});
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(mockList).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+    expect(mockList).toHaveBeenCalledTimes(2);
+    await act(async () => { release([job({ state: 'done' })]); });
+  });
+
+  it('shows a message when retry fails', async () => {
+    mockList.mockResolvedValue([job({ state: 'failed', error: 'boom' })]);
+    mockRetry.mockRejectedValue(new ApiError(409, null));
+    render(<RecipeImportView />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('That import is no longer failed.')).toBeInTheDocument();
   });
 });

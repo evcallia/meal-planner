@@ -662,7 +662,14 @@ function AppContent() {
   const [showActivity, setShowActivity] = useState(false);
   const [currentPage, setCurrentPage] = useState<Page>(() => {
     // Push notifications deep-link here with /?view=recipe-import.
-    if (new URLSearchParams(window.location.search).get('view') === 'recipe-import') return 'recipe-import';
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('view') === 'recipe-import') {
+      // Strip the param so a later reload doesn't land here again.
+      params.delete('view');
+      const qs = params.toString();
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+      return 'recipe-import';
+    }
     const saved = sessionStorage.getItem('meal-planner-tab');
     if (saved === 'meals' || saved === 'pantry' || saved === 'grocery' || saved === 'lists' || saved === 'travel' || saved === 'recipe-import') return saved;
     return 'meals';

@@ -46,6 +46,9 @@ export function RecipeImportView() {
   const pagesRef = useRef<Page[]>([]);
   pagesRef.current = pages;
   const mounted = useRef(true);
+  const polling = useRef(false);
+  const submittingRef = useRef(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -71,7 +74,15 @@ export function RecipeImportView() {
   const hasActive = jobs.some(j => ACTIVE_STATES.includes(j.state));
   useEffect(() => {
     if (!hasActive || disabled) return;
-    const timer = setInterval(refresh, POLL_MS);
+    const timer = setInterval(async () => {
+      if (polling.current) return;
+      polling.current = true;
+      try {
+        await refresh();
+      } finally {
+        polling.current = false;
+      }
+    }, POLL_MS);
     return () => clearInterval(timer);
   }, [hasActive, disabled, refresh]);
 
@@ -97,7 +108,8 @@ export function RecipeImportView() {
   };
 
   const handleSubmit = async () => {
-    if (pages.length === 0 || submitting) return;
+    if (pages.length === 0 || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     const trimmedBook = book.trim();
@@ -126,14 +138,21 @@ export function RecipeImportView() {
         setError('Upload failed. Check your connection and try again.');
       }
     } finally {
+      submittingRef.current = false;
       if (mounted.current) setSubmitting(false);
     }
   };
 
   const handleRetry = async (id: string) => {
+    setRetryError(null);
     try {
       await retryRecipeImport(id);
-    } catch { /* state shown by the refreshed list */ }
+    } catch (e) {
+      if (!mounted.current) return;
+      if (e instanceof ApiError && e.status === 409) setRetryError('That import is no longer failed.');
+      else if (e instanceof ApiError && e.status === 404) setRetryError('That import no longer exists.');
+      else setRetryError('Retry failed. Check your connection and try again.');
+    }
     refresh();
   };
 
@@ -214,6 +233,7 @@ export function RecipeImportView() {
       {jobs.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Imports</h2>
+          {retryError && <p className="text-sm text-red-500" role="alert">{retryError}</p>}
           <ul className="space-y-2">
             {jobs.map(job => (
               <li key={job.id} className="rounded-lg bg-white dark:bg-gray-800 shadow p-3 flex items-center justify-between gap-3">

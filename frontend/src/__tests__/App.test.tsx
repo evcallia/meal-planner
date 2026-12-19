@@ -802,5 +802,6 @@ describe('Recipe import page', () => {
     window.history.replaceState({}, '', '/?view=recipe-import');
     render(<App />);
     expect(await screen.findByTestId('recipe-import-view')).toBeInTheDocument();
+    expect(window.location.search).not.toContain('view');
   });
 });

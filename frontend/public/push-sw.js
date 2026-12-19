@@ -26,12 +26,28 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = (event.notification.data && event.notification.data.url) || '/';
+  const target = new URL(url, self.location.origin);
+  const sameOrigin = target.origin === self.location.origin;
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) return client.focus();
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
+      // External links (Mealie recipes) always open a new window.
+      if (sameOrigin) {
+        for (const client of clientList) {
+          if (!('focus' in client)) continue;
+          const focused = await client.focus();
+          // navigate() is missing or rejected for some clients; fall through to openWindow.
+          if (focused && 'navigate' in focused) {
+            try {
+              await focused.navigate(target.href);
+              return;
+            } catch {
+              break;
+            }
+          }
+          return;
+        }
       }
-      return self.clients.openWindow(url);
+      return self.clients.openWindow(target.href);
     })
   );
 });
