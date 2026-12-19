@@ -214,11 +214,9 @@ func main() {
 			application.RecipeImports = &riStore
 			application.MealiePublicURL = settings.MealiePublicURL
 		}
-		if application.RecipeImports == nil {
-			// Init failure already logged; processor stays off.
-		} else if settings.MealieURL == "" || settings.MealieToken == "" {
+		if application.RecipeImports != nil && (settings.MealieURL == "" || settings.MealieToken == "") {
 			log.Printf("recipe import: RECIPE_IMPORT_DIR set but MEALIE_URL/MEALIE_API_TOKEN missing; processor not started")
-		} else {
+		} else if application.RecipeImports != nil {
 			riProc := &processor.Processor{
 				Store:          recipeimport.Store{Root: settings.RecipeImportDir},
 				Mealie:         mealie.New(settings.MealieURL, settings.MealieToken, settings.SablierURL, nil),

@@ -22,7 +22,7 @@ import (
 
 const (
 	importMaxImages = 8
-	importMaxImage  = 10 << 20
+	importMaxImage  = 3584 << 10 // 3.5 MiB: base64 stays under the Claude per-image limit
 	importMaxPixels = 40_000_000
 	importMaxBook   = 100
 	importMaxActive = 5

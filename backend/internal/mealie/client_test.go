@@ -58,6 +58,17 @@ func TestWakeHitsBlockingStrategy(t *testing.T) {
 	}
 }
 
+func TestWakeNoopWithoutSablier(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { w.WriteHeader(500) }}
+	s := f.server(t)
+	if err := New(s.URL, "tok", "", s.Client()).Wake(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.reqs) != 0 {
+		t.Fatalf("requests made: %+v", f.reqs)
+	}
+}
+
 func TestWakeErrorStatus(t *testing.T) {
 	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { w.WriteHeader(503) }}
 	s := f.server(t)
@@ -90,8 +101,20 @@ func TestEnsureTagCreatesWhenMissing(t *testing.T) {
 	if f.reqs[0].Path != "/api/organizers/tags" || f.reqs[0].Query != "perPage=-1" || f.reqs[1].Method != "POST" {
 		t.Fatalf("reqs %+v", f.reqs)
 	}
-	if _, err := c.EnsureTag(context.Background(), "dessert"); err != nil || len(f.reqs) != 2 {
-		t.Fatalf("cache miss: %d reqs, err %v", len(f.reqs), err)
+}
+
+func TestEnsureTagSeesOrganizersChangedInMealie(t *testing.T) {
+	existing := map[string][]map[string]any{}
+	f := &fake{h: organizerHandler(existing)}
+	s := f.server(t)
+	c := New(s.URL, "tok", "", s.Client())
+	if _, err := c.EnsureTag(context.Background(), "Dessert"); err != nil {
+		t.Fatal(err)
+	}
+	existing["tags"] = []map[string]any{{"id": "t2", "name": "Dessert", "slug": "dessert"}}
+	o, err := c.EnsureTag(context.Background(), "dessert")
+	if err != nil || o["id"] != "t2" {
+		t.Fatalf("stale organizer: o=%v err=%v", o, err)
 	}
 }
 

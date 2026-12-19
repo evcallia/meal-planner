@@ -13,7 +13,6 @@ import (
 	"net/textproto"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,9 +43,6 @@ const wakeTimeout = 60 * time.Second
 type Client struct {
 	base, token, sablier string
 	hc                   *http.Client
-
-	mu    sync.Mutex
-	cache map[string][]Organizer // kind -> organizers seen or created
 }
 
 func New(baseURL, token, sablierURL string, hc *http.Client) *Client {
@@ -58,7 +54,6 @@ func New(baseURL, token, sablierURL string, hc *http.Client) *Client {
 		token:   token,
 		sablier: strings.TrimRight(sablierURL, "/"),
 		hc:      hc,
-		cache:   map[string][]Organizer{},
 	}
 }
 
@@ -69,6 +64,9 @@ func RecipeURL(publicURL, slug string) string {
 
 // Wake blocks until Sablier reports the mealie group started.
 func (c *Client) Wake(ctx context.Context) error {
+	if c.sablier == "" {
+		return nil // no Sablier in front of Mealie
+	}
 	ctx, cancel := context.WithTimeout(ctx, wakeTimeout)
 	defer cancel()
 	u := c.sablier + "/api/strategies/blocking?group=mealie&session_duration=10m"
@@ -182,21 +180,10 @@ func (c *Client) EnsureCategory(ctx context.Context, name string) (Organizer, er
 	return c.ensure(ctx, "categories", name)
 }
 
+// ensure looks the organizer up on every call (no cache, so a Mealie-side
+// delete or wipe is picked up) and creates it when missing.
 func (c *Client) ensure(ctx context.Context, kind, name string) (Organizer, error) {
 	name = strings.TrimSpace(name)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	find := func() Organizer {
-		for _, o := range c.cache[kind] {
-			if n, _ := o["name"].(string); strings.EqualFold(strings.TrimSpace(n), name) {
-				return o
-			}
-		}
-		return nil
-	}
-	if o := find(); o != nil {
-		return o, nil
-	}
 	path := "/api/organizers/" + kind
 	var list struct {
 		Items []Organizer `json:"items"`
@@ -204,15 +191,15 @@ func (c *Client) ensure(ctx context.Context, kind, name string) (Organizer, erro
 	if err := c.doJSON(ctx, http.MethodGet, path, "perPage=-1", nil, &list); err != nil {
 		return nil, err
 	}
-	c.cache[kind] = list.Items
-	if o := find(); o != nil {
-		return o, nil
+	for _, o := range list.Items {
+		if n, _ := o["name"].(string); strings.EqualFold(strings.TrimSpace(n), name) {
+			return o, nil
+		}
 	}
 	var created Organizer
 	if err := c.doJSON(ctx, http.MethodPost, path, "", map[string]string{"name": name}, &created); err != nil {
 		return nil, err
 	}
-	c.cache[kind] = append(c.cache[kind], created)
 	return created, nil
 }
 

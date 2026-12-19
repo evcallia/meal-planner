@@ -186,6 +186,47 @@ func TestRequeueClearsErrorsAndAttempts(t *testing.T) {
 	}
 }
 
+func TestRequeueMealieFailureStaysInDone(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	for f, c := range map[string]string{"result.json": "{}", "created.json": `{"recipes":[]}`, "failed.txt": "x",
+		"mealie_error.txt": "x", "mealie_tries": "5", "mealie_retry_at": "x", "notified": "x"} {
+		write(t, s, "done", id, f, c)
+	}
+	if err := s.Requeue(id); err != nil {
+		t.Fatal(err)
+	}
+	if exists(s, "queue", id, "job.json") || !exists(s, "done", id, "job.json") {
+		t.Fatal("job left done/")
+	}
+	for _, f := range []string{"result.json", "created.json", "request.jsonl"} {
+		if !exists(s, "done", id, f) {
+			t.Errorf("%s lost", f)
+		}
+	}
+	for _, f := range []string{"failed.txt", "mealie_error.txt", "mealie_tries", "mealie_retry_at", "notified"} {
+		if exists(s, "done", id, f) {
+			t.Errorf("%s survived", f)
+		}
+	}
+}
+
+func TestRequeueRunnerFailureFullReset(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	write(t, s, "done", id, "error.txt", "boom")
+	write(t, s, "done", id, "result.json", "{}")
+	write(t, s, "done", id, "created.json", "{}")
+	if err := s.Requeue(id); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(s, "queue", id, "job.json") || exists(s, "queue", id, "result.json") || exists(s, "queue", id, "created.json") {
+		t.Fatal("expected full requeue")
+	}
+}
+
 func TestRequeueErrors(t *testing.T) {
 	s := newStore(t)
 	id := enqueue(t, s)
@@ -460,6 +501,35 @@ func TestCreatedAndNotifiedMarkers(t *testing.T) {
 	}
 	if exists(s, "queue", id, "created.json") || exists(s, "queue", id, "notified") || exists(s, "queue", id, "mealie_retry_at") {
 		t.Fatal("Requeue left run state")
+	}
+}
+
+func TestInitRemovesStaleTmp(t *testing.T) {
+	s := newStore(t)
+	if err := s.Init(); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(s.Root, "tmp", "20200101T000000Z-aaaaaaaa")
+	if err := os.MkdirAll(stale, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(stale, "x"), []byte("x"), 0o640)
+	if err := s.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(s.Root, "tmp")); len(entries) != 0 {
+		t.Fatalf("tmp not cleared: %v", entries)
+	}
+}
+
+func TestDoubleCollisionSuffixAccepted(t *testing.T) {
+	for _, id := range []string{"20200101T000000Z-aaaaaaaa-1-1", "20200101T000000Z-aaaaaaaa-2"} {
+		if !idPattern.MatchString(id) {
+			t.Errorf("%q rejected", id)
+		}
+	}
+	if idPattern.MatchString("20200101T000000Z-aaaaaaaa-") {
+		t.Error("trailing dash accepted")
 	}
 }
 

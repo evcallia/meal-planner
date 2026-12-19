@@ -36,7 +36,7 @@ const (
 
 var (
 	allDirs   = []string{dirTmp, dirQueue, dirWork, dirDone, dirArchive}
-	idPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}(-[0-9]+)?$`)
+	idPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}(-[0-9]+)*$`)
 )
 
 // Store is the meal-planner side of the job-directory contract. Job dirs are
@@ -150,15 +150,30 @@ func isRealDir(r *os.Root, name string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// Enqueue assembles the job under tmp/ and renames it into queue/; the rename
-// is the moment the runner can see it.
-// Init creates Root and every stage directory; safe to repeat.
+// Init creates Root and every stage directory and clears stale tmp/ entries;
+// call it before any Enqueue. Safe to repeat.
 func (s Store) Init() error {
 	r, err := s.openCreated()
 	if err != nil {
 		return err
 	}
-	return r.Close()
+	defer r.Close()
+	f, err := r.Open(dirTmp)
+	if err != nil {
+		return err
+	}
+	names, err := f.Readdirnames(-1)
+	f.Close()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, n := range names {
+		if err := r.RemoveAll(rel(dirTmp, n)); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (s Store) openCreated() (*os.Root, error) {
@@ -178,6 +193,8 @@ func (s Store) openCreated() (*os.Root, error) {
 	return r, nil
 }
 
+// Enqueue assembles the job under tmp/ and renames it into queue/; the rename
+// is the moment the runner can see it.
 func (s Store) Enqueue(meta JobMeta, images [][]byte) (string, error) {
 	req, err := BuildRequest(images)
 	if err != nil {
@@ -490,9 +507,10 @@ func (s Store) Archive(id string, slugs []string) error {
 	return r.Rename(rel(dirDone, id), rel(dirArchive, id))
 }
 
-// Requeue moves a failed done/ job back to queue/ with all run state removed.
-// It leaves done/ first (via tmp/, which neither the runner nor Done() reads)
-// so no reader sees a half-reset job; a failure after that leaves it in tmp/.
+// Requeue retries a failed done/ job. A Mealie-side failure (result.json and
+// mealie_error.txt, no error.txt) stays in done/ with created.json so the
+// processor reuses it. A runner failure returns to queue/ with all run state
+// removed, moving via tmp/; a failure after the first rename leaves it in tmp/.
 func (s Store) Requeue(id string) error {
 	r, state, err := s.openLocated(id)
 	if err != nil {
@@ -508,6 +526,11 @@ func (s Store) Requeue(id string) error {
 	if !hasFailed && !hasErr {
 		return ErrNotFailed
 	}
+	if _, hasResult := readText(r, dir, "result.json"); hasResult && !hasErr {
+		if _, mealieFailed := readText(r, dir, "mealie_error.txt"); mealieFailed {
+			return removeAll(r, dir, "failed.txt", "mealie_tries", "mealie_error.txt", "mealie_retry_at", "notified")
+		}
+	}
 	tmp := rel(dirTmp, id)
 	if err := r.MkdirAll(dirTmp, 0o750); err != nil {
 		return err
@@ -515,12 +538,20 @@ func (s Store) Requeue(id string) error {
 	if err := r.Rename(dir, tmp); err != nil {
 		return err
 	}
-	for _, f := range []string{"error.txt", "failed.txt", "mealie_error.txt", "mealie_tries", ".attempts", "result.json", "notified", "created.json", "mealie_retry_at"} {
-		if err := r.Remove(rel(tmp, f)); err != nil && !os.IsNotExist(err) {
+	if err := removeAll(r, tmp, "error.txt", "failed.txt", "mealie_error.txt", "mealie_tries", ".attempts", "result.json", "notified", "created.json", "mealie_retry_at"); err != nil {
+		return err
+	}
+	return r.Rename(tmp, rel(dirQueue, id))
+}
+
+// removeAll deletes the named files in dir, ignoring ones already gone.
+func removeAll(r *os.Root, dir string, names ...string) error {
+	for _, f := range names {
+		if err := r.Remove(rel(dir, f)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
-	return r.Rename(tmp, rel(dirQueue, id))
+	return nil
 }
 
 // Prune deletes archive/ jobs created more than olderThan ago.

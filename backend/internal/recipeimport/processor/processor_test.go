@@ -303,6 +303,49 @@ func TestRetryReusesRecordedSlug(t *testing.T) {
 	}
 }
 
+func TestRetryAfterGiveUpReusesSlugAndSkipsQueue(t *testing.T) {
+	h := newHarness(t)
+	id := h.job(map[string]string{"result.json": oneRecipe})
+	h.m.failUpdate = 100
+	for i := 0; i < 5; i++ {
+		h.tick()
+	}
+	if !h.has("done", id, "failed.txt") {
+		t.Fatal("expected failed.txt")
+	}
+	if err := h.store.Requeue(id); err != nil {
+		t.Fatal(err)
+	}
+	if h.has("queue", id, "job.json") {
+		t.Fatal("Mealie failure re-entered queue/")
+	}
+	h.m.failUpdate = 0
+	h.tick()
+	if h.m.createCalls != 1 {
+		t.Fatalf("CreateEmpty called %d times", h.m.createCalls)
+	}
+	if !strings.Contains(h.read("archive", id, "mealie.json"), "slug-a") {
+		t.Fatal("slug not reused")
+	}
+}
+
+func TestEmptyNameGetsPlaceholder(t *testing.T) {
+	for _, tc := range []struct{ json, want string }{
+		{strings.Replace(oneRecipe, `"name":"Soup"`, `"name":"  "`, 1), "Untitled (Thrive pg. 59)"},
+		{strings.Replace(strings.Replace(oneRecipe, `"name":"Soup"`, `"name":""`, 1), `"page":"59"`, `"page":null`, 1), "Untitled recipe"},
+	} {
+		h := newHarness(t)
+		id := h.job(map[string]string{"result.json": tc.json})
+		h.tick()
+		if !h.has("archive", id, "mealie.json") {
+			t.Fatal("not archived")
+		}
+		if len(h.m.created) != 1 || h.m.created[0].Name != tc.want || h.m.updates["slug-a"].Name != tc.want {
+			t.Fatalf("created %+v updates %+v, want %q", h.m.created, h.m.updates, tc.want)
+		}
+	}
+}
+
 func TestDuplicateNameTagged(t *testing.T) {
 	h := newHarness(t)
 	h.m.existing["Soup"] = true

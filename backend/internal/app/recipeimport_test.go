@@ -154,7 +154,7 @@ func TestUploadRejectsHugePixelCount(t *testing.T) {
 func TestUploadRejectsOversize(t *testing.T) {
 	ta := newTestApp(t)
 	enableRecipeImport(t, ta)
-	data := append(jpegBytes(t, 8, 8), bytes.Repeat([]byte{0}, 11<<20)...)
+	data := append(jpegBytes(t, 8, 8), bytes.Repeat([]byte{0}, 4<<20)...)
 	if resp := ta.upload(t, "", filePart{"images", data}); resp.Status != 413 {
 		t.Errorf("status = %d: %s", resp.Status, resp.Body)
 	}

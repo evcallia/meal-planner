@@ -179,7 +179,7 @@ func (p *Processor) createAll(ctx context.Context, j recipeimport.Job, res recip
 		return nil, err
 	}
 	for i, rr := range res.Recipes {
-		mr := recipeimport.ToMealie(rr, j.Meta.Book)
+		mr := toMealie(rr, j.Meta.Book)
 		if i >= len(created) {
 			dup, err := p.Mealie.NameExists(ctx, mr.Name)
 			if err != nil {
@@ -215,6 +215,22 @@ func (p *Processor) createAll(ctx context.Context, j recipeimport.Job, res recip
 		slugs[i] = c.Slug
 	}
 	return slugs, nil
+}
+
+// toMealie maps a recipe, naming an untitled one from its book and page.
+func toMealie(rr recipeimport.RecipeResult, book string) recipeimport.MealieRecipe {
+	mr := recipeimport.ToMealie(rr, book)
+	if strings.TrimSpace(mr.Name) == "" {
+		mr.Name = "Untitled recipe"
+		page := ""
+		if rr.Page != nil {
+			page = strings.TrimSpace(*rr.Page)
+		}
+		if strings.TrimSpace(book) != "" && page != "" {
+			mr.Name = "Untitled (" + mr.OrgURL + ")"
+		}
+	}
+	return mr
 }
 
 // setDishImage sets the cover from the dish_photo crop; a bad page or box
@@ -276,7 +292,7 @@ func (p *Processor) notifySuccess(j recipeimport.Job, res recipeimport.ExtractRe
 	if len(slugs) == 0 {
 		return
 	}
-	first := recipeimport.ToMealie(res.Recipes[0], j.Meta.Book)
+	first := toMealie(res.Recipes[0], j.Meta.Book)
 	title := "Recipe added: " + first.Name
 	if n := len(res.Recipes); n > 1 {
 		title = fmt.Sprintf("Recipes added: %s + %d more", first.Name, n-1)
