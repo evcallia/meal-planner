@@ -37,7 +37,9 @@ type App struct {
 	// left unregistered (404).
 	RecipeImports   *recipeimport.Store
 	MealiePublicURL string
-	oidc            *oidcClient
+	// FreeBytes reports free space for a path; tests replace it.
+	FreeBytes func(path string) (uint64, error)
+	oidc      *oidcClient
 
 	loginLimiter *loginLimiter
 }
@@ -227,9 +229,9 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/recipe-keeper/paused", auth(a.handleRecipeKeeperSetPaused))
 
 	if a.RecipeImports != nil {
-		mux.HandleFunc("POST /api/recipe-imports", auth(a.handleRecipeImportUpload))
+		mux.HandleFunc("POST /api/recipe-imports", auth(sameOrigin(a.handleRecipeImportUpload)))
 		mux.HandleFunc("GET /api/recipe-imports", auth(a.handleRecipeImportList))
-		mux.HandleFunc("POST /api/recipe-imports/{id}/retry", auth(a.handleRecipeImportRetry))
+		mux.HandleFunc("POST /api/recipe-imports/{id}/retry", auth(sameOrigin(a.handleRecipeImportRetry)))
 	}
 
 	// Unknown /api paths → 404 JSON (before the SPA catch-all).

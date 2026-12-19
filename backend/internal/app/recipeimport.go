@@ -10,7 +10,9 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"mealplanner/internal/httpx"
@@ -24,9 +26,38 @@ const (
 	importMaxImage  = 10 << 20
 	importMaxPixels = 40_000_000
 	importMaxBook   = 100
+	importMaxActive = 5
+	importMinFree   = 1 << 30
 	// Body cap: all images plus slack for multipart framing and the book field.
 	importBodyLimit = importMaxImages*importMaxImage + 1<<20
 )
+
+// sameOrigin rejects browser requests that are cross-site. Requests without
+// Sec-Fetch-Site and Origin (non-browser clients) pass; the session still applies.
+func sameOrigin(next func(http.ResponseWriter, *http.Request, *session.UserInfo)) func(http.ResponseWriter, *http.Request, *session.UserInfo) {
+	return func(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
+		if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "same-origin" && sfs != "none" {
+			httpx.Detail(w, http.StatusForbidden, "Cross-site request rejected")
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			u, err := url.Parse(origin)
+			if err != nil || u.Host != r.Host {
+				httpx.Detail(w, http.StatusForbidden, "Cross-site request rejected")
+				return
+			}
+		}
+		next(w, r, user)
+	}
+}
+
+func statfsFree(path string) (uint64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0, err
+	}
+	return uint64(st.Bavail) * uint64(st.Bsize), nil
+}
 
 func isTooLarge(err error) bool {
 	var mb *http.MaxBytesError
@@ -99,6 +130,30 @@ func validImportJPEG(data []byte) bool {
 }
 
 func (a *App) handleRecipeImportUpload(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
+	jobs, err := a.RecipeImports.List()
+	if err != nil {
+		log.Printf("recipe import: list failed: %v", err)
+		httpx.Detail(w, http.StatusInternalServerError, "Could not queue import")
+		return
+	}
+	active := 0
+	for _, j := range jobs {
+		if j.Meta.UserSub == user.Sub && (j.State == "queued" || j.State == "reading" || j.State == "creating") {
+			active++
+		}
+	}
+	if active >= importMaxActive {
+		httpx.Detail(w, http.StatusTooManyRequests, "Too many imports in progress")
+		return
+	}
+	free := a.FreeBytes
+	if free == nil {
+		free = statfsFree
+	}
+	if n, err := free(a.RecipeImports.Root); err != nil || n < importMinFree {
+		httpx.Detail(w, http.StatusInsufficientStorage, "Not enough storage")
+		return
+	}
 	images, book, status, msg := readImportForm(r)
 	if status != 0 {
 		httpx.Detail(w, status, msg)

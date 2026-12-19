@@ -20,6 +20,7 @@ func enableRecipeImport(t *testing.T, ta *testApp) recipeimport.Store {
 	store := recipeimport.Store{Root: t.TempDir()}
 	ta.App.RecipeImports = &store
 	ta.App.MealiePublicURL = "https://recipes.example"
+	ta.App.FreeBytes = func(string) (uint64, error) { return 100 << 30, nil }
 	ta.h = ta.App.Handler()
 	return store
 }
@@ -266,5 +267,105 @@ func TestRoutesAbsentWhenDisabled(t *testing.T) {
 		if resp.Status != http.StatusNotFound || !strings.Contains(string(resp.Body), "Not Found") {
 			t.Errorf("%v: status = %d body = %s", c, resp.Status, resp.Body)
 		}
+	}
+}
+
+func uploadWith(t *testing.T, ta *testApp, hdr map[string]string, cookie *http.Cookie) *result {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, _ := mw.CreateFormFile("images", "a.jpg")
+	_, _ = fw.Write(jpegBytes(t, 8, 8))
+	_ = mw.Close()
+	req := httptest.NewRequest("POST", "/api/recipe-imports", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	ta.h.ServeHTTP(rec, req)
+	return &result{Status: rec.Code, Body: rec.Body.Bytes()}
+}
+
+func TestSameOriginCheck(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	cases := []struct {
+		name string
+		hdr  map[string]string
+		want int
+	}{
+		{"cross-site origin", map[string]string{"Origin": "https://evil.example"}, 403},
+		{"cross-site fetch metadata", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
+		{"same-site fetch metadata", map[string]string{"Sec-Fetch-Site": "same-site"}, 403},
+		{"matching origin", map[string]string{"Origin": "http://example.com"}, 202},
+		{"same-origin fetch metadata", map[string]string{"Sec-Fetch-Site": "same-origin"}, 202},
+		{"no headers", nil, 202},
+	}
+	for _, c := range cases {
+		if resp := uploadWith(t, ta, c.hdr, ta.Cookie); resp.Status != c.want {
+			t.Errorf("%s: status = %d: %s", c.name, resp.Status, resp.Body)
+		}
+	}
+}
+
+func TestRetryRejectsCrossSite(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	req := httptest.NewRequest("POST", "/api/recipe-imports/abc/retry", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	req.AddCookie(ta.Cookie)
+	rec := httptest.NewRecorder()
+	ta.h.ServeHTTP(rec, req)
+	if rec.Code != 403 {
+		t.Errorf("status = %d", rec.Code)
+	}
+}
+
+func TestUploadCapsActiveJobs(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	img := [][]byte{jpegBytes(t, 8, 8)}
+	for i := 0; i < 5; i++ {
+		if _, err := store.Enqueue(recipeimport.JobMeta{UserSub: TestSub}, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if resp := ta.upload(t, "", images(t, 1)...); resp.Status != 429 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+	other := ta.LoginAs("other-user", "o@example.com", "Other")
+	if resp := uploadWith(t, ta, nil, other); resp.Status != 202 {
+		t.Errorf("other user status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestUploadRejectsLowDisk(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	ta.App.FreeBytes = func(string) (uint64, error) { return 1 << 20, nil }
+	if resp := ta.upload(t, "", images(t, 1)...); resp.Status != 507 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+	if jobs, _ := store.List(); len(jobs) != 0 {
+		t.Errorf("jobs enqueued: %+v", jobs)
+	}
+	ta.App.FreeBytes = func(string) (uint64, error) { return 2 << 30, nil }
+	if resp := ta.upload(t, "", images(t, 1)...); resp.Status != 202 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestUnauthenticatedUploadEnqueuesNothing(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	if resp := uploadWith(t, ta, nil, nil); resp.Status != 401 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+	if jobs, _ := store.List(); len(jobs) != 0 {
+		t.Errorf("jobs enqueued: %+v", jobs)
 	}
 }
