@@ -175,7 +175,7 @@ func TestCreateRecipeSequence(t *testing.T) {
 	s := recipeServer(t, f)
 	c := New(s.URL, "tok", "", s.Client())
 	slug, err := createRecipe(c, context.Background(), recipeimport.MealieRecipe{
-		Name: "Soup", OrgURL: "Book", Description: "d", Notes: "n", RecipeYield: "4",
+		Name: "Soup", OrgURL: "Book", Source: "Book, pg. 3", Description: "d", Notes: "n", RecipeYield: "4",
 		PrepTime: "5 min", PerformTime: "10 min", TotalTime: "15 min",
 		Ingredients: []string{"1 cup a", "2 b"}, Steps: []string{"Mix", "Bake"},
 		Categories: []string{"Dinner"}, Tags: []string{"Quick"},
@@ -215,7 +215,8 @@ func TestCreateRecipeSequence(t *testing.T) {
 		t.Fatalf("fields %v", m)
 	}
 	notes := m["notes"].([]any)
-	if len(notes) != 1 || notes[0].(map[string]any)["text"] != "n" {
+	if len(notes) != 2 || notes[0].(map[string]any)["title"] != "Source" ||
+		notes[0].(map[string]any)["text"] != "Book, pg. 3" || notes[1].(map[string]any)["text"] != "n" {
 		t.Fatalf("notes %v", notes)
 	}
 	if _, ok := m["settings"]; !ok {

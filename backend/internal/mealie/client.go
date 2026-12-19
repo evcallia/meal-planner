@@ -258,6 +258,10 @@ func (c *Client) UpdateRecipe(ctx context.Context, slug string, r recipeimport.M
 		})
 	}
 	notes := []any{}
+	// Mealie shows orgURL only when it is a web link, so the book goes in a note too.
+	if r.Source != "" {
+		notes = append(notes, map[string]any{"title": "Source", "text": r.Source})
+	}
 	if r.Notes != "" {
 		notes = append(notes, map[string]any{"title": "", "text": r.Notes})
 	}

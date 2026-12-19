@@ -7,7 +7,7 @@ import (
 
 // MealieRecipe is the Mealie-shaped form of one extracted recipe.
 type MealieRecipe struct {
-	Name, OrgURL, Description, Notes              string
+	Name, OrgURL, Source, Description, Notes      string
 	RecipeYield, PrepTime, PerformTime, TotalTime string
 	Ingredients                                   []string
 	Steps                                         []string
@@ -55,8 +55,10 @@ func ToMealie(r RecipeResult, book string) MealieRecipe {
 	case book == "":
 	case page == "":
 		m.OrgURL = book
+		m.Source = book
 	default:
 		m.OrgURL = book + " pg. " + page
+		m.Source = book + ", pg. " + page
 	}
 
 	for _, ing := range r.Ingredients {

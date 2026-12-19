@@ -59,16 +59,17 @@ func TestStepOneFixesMixedNumbers(t *testing.T) {
 }
 
 func TestOrgURL(t *testing.T) {
-	cases := []struct{ book, page, want string }{
-		{"Thrive", "59", "Thrive pg. 59"},
-		{"Thrive", "", "Thrive"},
-		{"", "59", ""},
-		{" Thrive ", " 59 ", "Thrive pg. 59"},
+	cases := []struct{ book, page, want, source string }{
+		{"Thrive", "59", "Thrive pg. 59", "Thrive, pg. 59"},
+		{"Thrive", "", "Thrive", "Thrive"},
+		{"", "59", "", ""},
+		{" Thrive ", " 59 ", "Thrive pg. 59", "Thrive, pg. 59"},
 	}
 	for _, c := range cases {
 		r := RecipeResult{Page: sp(c.page)}
-		if got := ToMealie(r, c.book).OrgURL; got != c.want {
-			t.Errorf("(%q,%q): got %q want %q", c.book, c.page, got, c.want)
+		got := ToMealie(r, c.book)
+		if got.OrgURL != c.want || got.Source != c.source {
+			t.Errorf("(%q,%q): got %q/%q want %q/%q", c.book, c.page, got.OrgURL, got.Source, c.want, c.source)
 		}
 	}
 	if got := ToMealie(RecipeResult{}, "Thrive").OrgURL; got != "Thrive" {
