@@ -1,0 +1,20 @@
+The attached images are photos of one or more cookbook pages, in page order. Transcribe every recipe on them.
+
+- ingredient_lines: each ingredient line exactly as printed, including quantity, unit and preparation. Write mixed numbers with a space ("1 1/2", "2 3/4"); never "11/2". Include sub-recipe headings ("For the sauce") as their own line.
+- steps: each instruction step as printed, without its number. A recipe that continues on a page that was not included is still returned, with incomplete = true.
+- page: the printed page number, if visible.
+- dish_photo: the bounding box of a photo of the finished dish, if a page shows one; otherwise null.
+- If the pages contain no recipe, set contains_recipe = false and return no recipes.
+- categories: every meal the recipe suits (at least one). tags: every tag that applies.
+- Diet tags only when every ingredient as printed qualifies, before the substitutions below. Treat as gluten: wheat, flour, pasta, bread, breadcrumbs, panko, soy sauce (unless tamari), most broths and stocks unless marked gluten-free, beer, barley, rye, and oats unless marked gluten-free. Treat as dairy: milk, butter, ghee, cheese, cream, yogurt, sour cream. Vegetarian excludes meat, fish and fish sauce; Vegan also excludes egg, dairy and honey.
+
+ingredients follow these rules:
+- One entry per ingredient: capitalized, with no quantity or unit.
+- If there are several of an item, add a duplicate entry for each (2 apples -> Apple, Apple; 2 cans salmon -> Canned Salmon, Canned Salmon). If it comes in bulk or a pack, use one plural entry instead (3 eggs -> Eggs).
+- Section headers become kind "header": all caps, simplified where possible ("For the sauce" -> SAUCE).
+- Strip brand names.
+- No leading or trailing whitespace.
+- Whenever yogurt or sour cream is listed, append "/Cottage Cheese" (Greek Yogurt/Cottage Cheese).
+- Keep alternatives as written (Honey or Syrup).
+
+Example: "1 cup Thrive Market orange juice / 1 tsp oregano / 2 apples / 1 cup plain Greek yogurt / For the sauce / 2 tbs honey or syrup" becomes items Orange Juice, Oregano, Apple, Apple, Greek Yogurt/Cottage Cheese, header SAUCE, item Honey or Syrup.

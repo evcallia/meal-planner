@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contains_recipe", "recipes"],
+  "properties": {
+    "contains_recipe": {"type": "boolean"},
+    "recipes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "page", "servings", "prep_time", "cook_time", "total_time", "description", "ingredient_lines", "ingredients", "steps", "dish_photo", "categories", "tags", "incomplete", "notes"],
+        "properties": {
+          "name": {"type": "string"},
+          "page": {"type": ["string", "null"]},
+          "servings": {"type": ["string", "null"]},
+          "prep_time": {"type": ["string", "null"]},
+          "cook_time": {"type": ["string", "null"]},
+          "total_time": {"type": ["string", "null"]},
+          "description": {"type": ["string", "null"]},
+          "ingredient_lines": {"type": "array", "items": {"type": "string"}},
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "text"],
+              "properties": {
+                "kind": {"type": "string", "enum": ["header", "item"]},
+                "text": {"type": "string"}
+              }
+            }
+          },
+          "steps": {"type": "array", "items": {"type": "string"}},
+          "dish_photo": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["page", "box"],
+            "properties": {
+              "page": {"type": "integer", "minimum": 1},
+              "box": {
+                "type": "array",
+                "items": {"type": "number", "minimum": 0, "maximum": 1},
+                "minItems": 4,
+                "maxItems": 4
+              }
+            }
+          },
+          "categories": {"type": "array", "items": {"type": "string"}},
+          "tags": {"type": "array", "items": {"type": "string"}},
+          "incomplete": {"type": "boolean"},
+          "notes": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}
