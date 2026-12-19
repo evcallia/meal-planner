@@ -214,6 +214,9 @@ func TestCreateRecipeSequence(t *testing.T) {
 		m["performTime"] != "10 min" || m["totalTime"] != "15 min" || m["description"] != "d" {
 		t.Fatalf("fields %v", m)
 	}
+	if st, _ := m["settings"].(map[string]any); st == nil || st["showAssets"] != true {
+		t.Fatalf("settings %v", m["settings"])
+	}
 	notes := m["notes"].([]any)
 	if len(notes) != 2 || notes[0].(map[string]any)["title"] != "Source" ||
 		notes[0].(map[string]any)["text"] != "Book, pg. 3" || notes[1].(map[string]any)["text"] != "n" {

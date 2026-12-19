@@ -268,6 +268,12 @@ func (c *Client) UpdateRecipe(ctx context.Context, slug string, r recipeimport.M
 	// name, slug and ids stay as the GET returned them: Mealie renames a
 	// duplicate to "<name> (1)", and a PUT with the original name is rejected.
 	m["orgURL"] = r.OrgURL
+	settings, _ := m["settings"].(map[string]any)
+	if settings == nil {
+		settings = map[string]any{}
+	}
+	settings["showAssets"] = true
+	m["settings"] = settings
 	m["description"] = r.Description
 	m["notes"] = notes
 	m["recipeYield"] = r.RecipeYield
