@@ -7,6 +7,7 @@ The attached images are photos of one or more cookbook pages, in page order. Tra
 - If the pages contain no recipe, set contains_recipe = false and return no recipes.
 - categories: every meal the recipe suits (at least one). tags: every tag that applies.
 - Diet tags only when every ingredient as printed qualifies, before the substitutions below. Treat as gluten: wheat, flour, pasta, bread, breadcrumbs, panko, soy sauce (unless tamari), most broths and stocks unless marked gluten-free, beer, barley, rye, and oats unless marked gluten-free. Treat as dairy: milk, butter, ghee, cheese, cream, yogurt, sour cream. Vegetarian excludes meat, fish and fish sauce; Vegan also excludes egg, dairy and honey.
+- Protein tags (Chicken, Beef, Pork, Lamb, Fish, Seafood, Egg) only when that protein is a main component of the dish, not when it is a minor or binding ingredient: an omelet is Egg; cookies, cakes or breading with eggs are not.
 
 ingredients follow these rules:
 - One entry per ingredient: capitalized, with no quantity or unit.
