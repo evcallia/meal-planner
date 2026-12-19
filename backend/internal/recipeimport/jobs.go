@@ -152,6 +152,32 @@ func isRealDir(r *os.Root, name string) bool {
 
 // Enqueue assembles the job under tmp/ and renames it into queue/; the rename
 // is the moment the runner can see it.
+// Init creates Root and every stage directory; safe to repeat.
+func (s Store) Init() error {
+	r, err := s.openCreated()
+	if err != nil {
+		return err
+	}
+	return r.Close()
+}
+
+func (s Store) openCreated() (*os.Root, error) {
+	if err := os.MkdirAll(s.Root, 0o750); err != nil {
+		return nil, err
+	}
+	r, err := s.open()
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range allDirs {
+		if err := r.MkdirAll(d, 0o750); err != nil {
+			r.Close()
+			return nil, err
+		}
+	}
+	return r, nil
+}
+
 func (s Store) Enqueue(meta JobMeta, images [][]byte) (string, error) {
 	req, err := BuildRequest(images)
 	if err != nil {

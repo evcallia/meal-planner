@@ -462,3 +462,15 @@ func TestCreatedAndNotifiedMarkers(t *testing.T) {
 		t.Fatal("Requeue left run state")
 	}
 }
+
+func TestInitCreatesRootAndStageDirs(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "imports")
+	if err := (Store{Root: root}).Init(); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"tmp", "queue", "work", "done", "archive"} {
+		if fi, err := os.Stat(filepath.Join(root, d)); err != nil || !fi.IsDir() {
+			t.Errorf("%s missing: %v", d, err)
+		}
+	}
+}

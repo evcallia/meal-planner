@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/jpeg"
 	"mime/multipart"
@@ -367,5 +368,35 @@ func TestUnauthenticatedUploadEnqueuesNothing(t *testing.T) {
 	}
 	if jobs, _ := store.List(); len(jobs) != 0 {
 		t.Errorf("jobs enqueued: %+v", jobs)
+	}
+}
+
+func TestSameOriginDevProxyShape(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	hdr := map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "http://localhost:5173"}
+	if resp := uploadWith(t, ta, hdr, ta.Cookie); resp.Status != 202 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestUploadStorageCheckError(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	ta.App.FreeBytes = func(string) (uint64, error) { return 0, errors.New("statfs failed") }
+	if resp := ta.upload(t, "", images(t, 1)...); resp.Status != 500 || !strings.Contains(string(resp.Body), "Storage check failed") {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+	if jobs, _ := store.List(); len(jobs) != 0 {
+		t.Errorf("jobs enqueued: %+v", jobs)
+	}
+}
+
+func TestUnauthenticatedCrossSiteIs401(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	hdr := map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}
+	if resp := uploadWith(t, ta, hdr, nil); resp.Status != 401 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
 	}
 }

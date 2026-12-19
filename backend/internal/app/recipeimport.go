@@ -10,7 +10,6 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"net/url"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -32,20 +31,15 @@ const (
 	importBodyLimit = importMaxImages*importMaxImage + 1<<20
 )
 
-// sameOrigin rejects browser requests that are cross-site. Requests without
-// Sec-Fetch-Site and Origin (non-browser clients) pass; the session still applies.
+var crossOrigin = http.NewCrossOriginProtection()
+
+// sameOrigin rejects cross-site browser requests: Sec-Fetch-Site decides when
+// present, else Origin is compared to Host; header-less requests pass.
 func sameOrigin(next func(http.ResponseWriter, *http.Request, *session.UserInfo)) func(http.ResponseWriter, *http.Request, *session.UserInfo) {
 	return func(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
-		if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "same-origin" && sfs != "none" {
+		if err := crossOrigin.Check(r); err != nil {
 			httpx.Detail(w, http.StatusForbidden, "Cross-site request rejected")
 			return
-		}
-		if origin := r.Header.Get("Origin"); origin != "" {
-			u, err := url.Parse(origin)
-			if err != nil || u.Host != r.Host {
-				httpx.Detail(w, http.StatusForbidden, "Cross-site request rejected")
-				return
-			}
 		}
 		next(w, r, user)
 	}
@@ -150,7 +144,13 @@ func (a *App) handleRecipeImportUpload(w http.ResponseWriter, r *http.Request, u
 	if free == nil {
 		free = statfsFree
 	}
-	if n, err := free(a.RecipeImports.Root); err != nil || n < importMinFree {
+	n, err := free(a.RecipeImports.Root)
+	if err != nil {
+		log.Printf("recipe import: storage check failed: %v", err)
+		httpx.Detail(w, http.StatusInternalServerError, "Storage check failed")
+		return
+	}
+	if n < importMinFree {
 		httpx.Detail(w, http.StatusInsufficientStorage, "Not enough storage")
 		return
 	}
