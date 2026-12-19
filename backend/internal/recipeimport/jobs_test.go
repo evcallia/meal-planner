@@ -421,3 +421,37 @@ func TestMessagesTruncated(t *testing.T) {
 		t.Fatalf("state/len wrong: %q %d", jobs[0].State, len(jobs[0].Error))
 	}
 }
+
+func TestCreatedAndNotifiedMarkers(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	if got, err := s.Created(id); err != nil || got != nil {
+		t.Fatalf("empty Created = %v %v", got, err)
+	}
+	if err := s.RecordCreated(id, []string{"a", "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordCreated(id, []string{"a", "b", "c"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Created(id); !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
+		t.Fatalf("Created = %v", got)
+	}
+	if n, _ := s.Notified(id); n {
+		t.Fatal("notified before mark")
+	}
+	if err := s.MarkNotified(id); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.Notified(id); !n {
+		t.Fatal("not notified after mark")
+	}
+	write(t, s, "done", id, "failed.txt", "x")
+	if err := s.Requeue(id); err != nil {
+		t.Fatal(err)
+	}
+	if exists(s, "queue", id, "created.json") || exists(s, "queue", id, "notified") {
+		t.Fatal("Requeue left run state")
+	}
+}

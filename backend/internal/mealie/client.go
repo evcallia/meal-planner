@@ -29,7 +29,8 @@ type Organizer map[string]any
 type Mealie interface {
 	Wake(ctx context.Context) error
 	NameExists(ctx context.Context, name string) (bool, error)
-	CreateRecipe(ctx context.Context, r recipeimport.MealieRecipe) (string, error)
+	CreateEmpty(ctx context.Context, name string) (string, error)
+	UpdateRecipe(ctx context.Context, slug string, r recipeimport.MealieRecipe) error
 	EnsureTag(ctx context.Context, name string) (Organizer, error)
 	EnsureCategory(ctx context.Context, name string) (Organizer, error)
 	UploadAsset(ctx context.Context, slug, name string, jpg []byte) error
@@ -230,25 +231,39 @@ func (c *Client) organizers(ctx context.Context, names []string, f func(context.
 	return out, nil
 }
 
-// CreateRecipe creates the recipe and fills it in; returns the slug. The
-// full GET body is sent back on PUT so fields not set here are preserved.
+// CreateEmpty creates a bare recipe and returns its slug.
+func (c *Client) CreateEmpty(ctx context.Context, name string) (string, error) {
+	var slug string
+	if err := c.doJSON(ctx, http.MethodPost, "/api/recipes", "", map[string]string{"name": name}, &slug); err != nil {
+		return "", err
+	}
+	return slug, nil
+}
+
+// CreateRecipe is CreateEmpty followed by UpdateRecipe.
 func (c *Client) CreateRecipe(ctx context.Context, r recipeimport.MealieRecipe) (string, error) {
-	cats, err := c.organizers(ctx, r.Categories, c.EnsureCategory)
+	slug, err := c.CreateEmpty(ctx, r.Name)
 	if err != nil {
 		return "", err
+	}
+	return slug, c.UpdateRecipe(ctx, slug, r)
+}
+
+// UpdateRecipe fills in an existing recipe. The full GET body is sent back on
+// PUT so fields not set here are preserved; safe to repeat.
+func (c *Client) UpdateRecipe(ctx context.Context, slug string, r recipeimport.MealieRecipe) error {
+	cats, err := c.organizers(ctx, r.Categories, c.EnsureCategory)
+	if err != nil {
+		return err
 	}
 	tags, err := c.organizers(ctx, r.Tags, c.EnsureTag)
 	if err != nil {
-		return "", err
-	}
-	var slug string
-	if err := c.doJSON(ctx, http.MethodPost, "/api/recipes", "", map[string]string{"name": r.Name}, &slug); err != nil {
-		return "", err
+		return err
 	}
 	path := "/api/recipes/" + url.PathEscape(slug)
 	m := map[string]any{}
 	if err := c.doJSON(ctx, http.MethodGet, path, "", nil, &m); err != nil {
-		return "", err
+		return err
 	}
 	ings := make([]any, 0, len(r.Ingredients))
 	for _, s := range r.Ingredients {
@@ -281,9 +296,9 @@ func (c *Client) CreateRecipe(ctx context.Context, r recipeimport.MealieRecipe) 
 	m["recipeCategory"] = cats
 	m["tags"] = tags
 	if err := c.doJSON(ctx, http.MethodPut, path, "", m, &map[string]any{}); err != nil {
-		return "", err
+		return err
 	}
-	return slug, nil
+	return nil
 }
 
 func multipartBody(fields [][2]string, fileField, fileName string, data []byte) (string, []byte, error) {

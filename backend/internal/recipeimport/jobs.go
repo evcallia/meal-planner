@@ -489,7 +489,7 @@ func (s Store) Requeue(id string) error {
 	if err := r.Rename(dir, tmp); err != nil {
 		return err
 	}
-	for _, f := range []string{"error.txt", "failed.txt", "mealie_error.txt", "mealie_tries", ".attempts", "result.json", "notified"} {
+	for _, f := range []string{"error.txt", "failed.txt", "mealie_error.txt", "mealie_tries", ".attempts", "result.json", "notified", "created.json"} {
 		if err := r.Remove(rel(tmp, f)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -518,4 +518,70 @@ func (s Store) Prune(olderThan time.Duration) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// RecordCreated stores the Mealie slugs created so far, in recipe order, so a
+// retry reuses them instead of creating duplicates.
+func (s Store) RecordCreated(id string, slugs []string) error {
+	r, err := s.openDone(id)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	if slugs == nil {
+		slugs = []string{}
+	}
+	b, err := json.Marshal(map[string][]string{"slugs": slugs})
+	if err != nil {
+		return err
+	}
+	return writeFile(r, rel(dirDone, id, "created.json"), b)
+}
+
+// Created returns the slugs recorded by RecordCreated; none recorded is not
+// an error.
+func (s Store) Created(id string) ([]string, error) {
+	r, err := s.openDone(id)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	b, err := readRegular(r, rel(dirDone, id, "created.json"), maxJSONSize)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m struct {
+		Slugs []string `json:"slugs"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	return m.Slugs, nil
+}
+
+// Notified reports whether the job's outcome has been announced.
+func (s Store) Notified(id string) (bool, error) {
+	r, err := s.openDone(id)
+	if err != nil {
+		return false, err
+	}
+	defer r.Close()
+	_, err = r.Lstat(rel(dirDone, id, "notified"))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// MarkNotified drops the "notified" marker in the job dir.
+func (s Store) MarkNotified(id string) error {
+	r, err := s.openDone(id)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return writeFile(r, rel(dirDone, id, "notified"), []byte("1"))
 }

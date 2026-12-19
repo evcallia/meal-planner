@@ -55,6 +55,10 @@ var PrefKeys = map[string]string{
 	"lists":    "notifyListEdits",
 	"list-due": "notifyListsDue",
 	"travel":   "notifyTravelEdits",
+
+	// Photo recipe import; the only category that is ON unless explicitly
+	// false (see Enabled).
+	"recipe_import": "notifyRecipeImport",
 }
 
 // EditEventCategories maps global SSE event types to edit-notification
@@ -333,6 +337,10 @@ func (p NotifyPrefs) Location() *time.Location {
 // (settings.listNotifyOverrides[listID].{edits,due}) defaults ON and can only
 // mute its list; the per-task layer (DueTaskEnabled) likewise.
 func (p NotifyPrefs) Enabled(category, listID string) bool {
+	if category == "recipe_import" {
+		v, ok := p.settings[PrefKeys[category]].(bool)
+		return !ok || v
+	}
 	if p.settings == nil {
 		return false
 	}

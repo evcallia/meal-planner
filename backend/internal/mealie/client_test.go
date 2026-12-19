@@ -333,3 +333,24 @@ func TestRecipeURL(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCreateEmptyThenUpdateRecipe(t *testing.T) {
+	f := &fake{}
+	s := recipeServer(t, f)
+	c := New(s.URL, "tok", "", s.Client())
+	slug, err := c.CreateEmpty(context.Background(), "Soup")
+	if err != nil || slug != "my-slug" {
+		t.Fatalf("slug=%q err=%v", slug, err)
+	}
+	for _, r := range f.reqs {
+		if r.Method == "PUT" {
+			t.Fatal("CreateEmpty must not PUT")
+		}
+	}
+	if err := c.UpdateRecipe(context.Background(), slug, recipeimport.MealieRecipe{Name: "Soup", Steps: []string{"Mix"}}); err != nil {
+		t.Fatal(err)
+	}
+	if putBody(t, f)["name"] != "Soup" {
+		t.Fatal("update did not PUT the recipe")
+	}
+}

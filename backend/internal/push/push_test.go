@@ -898,3 +898,26 @@ func TestDueDigestIncludesLaterToday(t *testing.T) {
 		t.Fatalf("unexpected immediate alert %+v", c.sends[0])
 	}
 }
+
+func TestRecipeImportCategoryDefaultsOn(t *testing.T) {
+	cases := map[string]bool{
+		``:                             true,
+		`{}`:                           true,
+		`{"notifyRecipeImport":false}`: false,
+		`{"notifyRecipeImport":true}`:  true,
+		`{"notifyListsDue":false}`:     true,
+	}
+	for raw, want := range cases {
+		if got := ParseNotifyPrefs(raw).Enabled("recipe_import", ""); got != want {
+			t.Errorf("settings %q: Enabled = %v, want %v", raw, got, want)
+		}
+	}
+	s, c := newTestService(t)
+	addSubscription(t, s, "u1", "https://push.example.com/u1")
+	if n := s.SendToUsers(map[string]bool{"u1": true}, "recipe_import", Notification{Title: "t"}, "", ""); n != 1 || c.count() != 1 {
+		t.Fatalf("user with no settings row: sent=%d delivered=%d", n, c.count())
+	}
+	if ParseNotifyPrefs(`{}`).Enabled("meals", "") {
+		t.Fatal("other categories must stay opt-in")
+	}
+}
