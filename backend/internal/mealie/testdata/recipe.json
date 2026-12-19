@@ -1,0 +1,115 @@
+{
+ "id": "8dc62dce-e049-455b-8188-a57cb1802fb4",
+ "userId": "69482e58-0485-4444-b5b7-15fcc71d921b",
+ "householdId": "37ef2c1a-7aac-4c05-8f04-93c8b350546a",
+ "groupId": "d56baf09-7907-4392-8968-a1ae91a0654b",
+ "name": "Salmon Cakes",
+ "slug": "salmon-cakes",
+ "image": "IQYV",
+ "recipeServings": 0.0,
+ "recipeYieldQuantity": 6.0,
+ "recipeYield": "Cakes",
+ "totalTime": null,
+ "prepTime": null,
+ "performTime": null,
+ "totalTimeSeconds": null,
+ "prepTimeSeconds": null,
+ "performTimeSeconds": null,
+ "description": "",
+ "recipeCategory": [
+  {
+   "id": "38d99c5c-fc83-48ce-9f79-00ead8b31af8",
+   "groupId": "d56baf09-7907-4392-8968-a1ae91a0654b",
+   "name": "Fish",
+   "slug": "fish",
+   "recipeCount": 0
+  }
+ ],
+ "tags": [
+  {
+   "id": "0517fda1-fca0-4e73-a435-b33a93a6f46f",
+   "groupId": "d56baf09-7907-4392-8968-a1ae91a0654b",
+   "name": "Main Dish",
+   "slug": "main-dish",
+   "recipeCount": 0
+  }
+ ],
+ "tools": [],
+ "rating": 0.0,
+ "orgURL": "Thrive pg. 59",
+ "dateAdded": "2026-12-18",
+ "dateUpdated": "2026-12-18T18:10:10.772825Z",
+ "createdAt": "2026-12-18T18:10:10.774031Z",
+ "updatedAt": "2026-12-18T18:10:40.141586Z",
+ "recipeIngredient": [
+  {
+   "quantity": 0.0,
+   "unit": null,
+   "food": null,
+   "referencedRecipe": null,
+   "note": "SALMON CAKES",
+   "display": "SALMON CAKES",
+   "title": null,
+   "originalText": null,
+   "substitutions": [],
+   "referenceId": "12250479-20d5-4aaf-95dd-88099762826b"
+  },
+  {
+   "quantity": 0.0,
+   "unit": null,
+   "food": null,
+   "referencedRecipe": null,
+   "note": "Canned Salmon",
+   "display": "Canned Salmon",
+   "title": null,
+   "originalText": null,
+   "substitutions": [],
+   "referenceId": "d5ec2bc7-72a1-41e6-a0e5-baf5d4da5882"
+  }
+ ],
+ "recipeInstructions": [
+  {
+   "id": "5e73c8be-8771-4fd4-84d2-feaf98e0fe5f",
+   "title": "",
+   "summary": "",
+   "text": "For the Salmon Cakes",
+   "ingredientReferences": [],
+   "noteReferences": [],
+   "durationSeconds": null
+  },
+  {
+   "id": "8f617290-836e-48bf-a05a-72477e610a86",
+   "title": "",
+   "summary": "",
+   "text": "1 (6-ounce) can wild-caught salmon, drained",
+   "ingredientReferences": [],
+   "noteReferences": [],
+   "durationSeconds": null
+  }
+ ],
+ "nutrition": {
+  "calories": null,
+  "carbohydrateContent": null,
+  "cholesterolContent": null,
+  "fatContent": null,
+  "fiberContent": null,
+  "proteinContent": null,
+  "saturatedFatContent": null,
+  "sodiumContent": null,
+  "sugarContent": null,
+  "transFatContent": null,
+  "unsaturatedFatContent": null
+ },
+ "settings": {
+  "public": false,
+  "showNutrition": false,
+  "showAssets": false,
+  "landscapeView": false,
+  "disableComments": false,
+  "locked": false
+ },
+ "assets": [],
+ "notes": [],
+ "extras": {},
+ "comments": []
+}

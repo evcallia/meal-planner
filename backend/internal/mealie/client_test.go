@@ -1,0 +1,335 @@
+package mealie
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"mealplanner/internal/recipeimport"
+)
+
+type rec struct {
+	Method, Path, Query, CT, Auth string
+	Body                          []byte
+}
+
+type fake struct {
+	mu   sync.Mutex
+	reqs []rec
+	h    func(w http.ResponseWriter, r *http.Request, body []byte)
+}
+
+func (f *fake) server(t *testing.T) *httptest.Server {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.reqs = append(f.reqs, rec{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Content-Type"), r.Header.Get("Authorization"), b})
+		f.mu.Unlock()
+		f.h(w, r, b)
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func js(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func TestWakeHitsBlockingStrategy(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { w.WriteHeader(200) }}
+	s := f.server(t)
+	c := New("http://unused", "tok", s.URL, s.Client())
+	if err := c.Wake(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r := f.reqs[0]
+	if r.Path != "/api/strategies/blocking" || r.Query != "group=mealie&session_duration=10m" {
+		t.Fatalf("got %s?%s", r.Path, r.Query)
+	}
+}
+
+func TestWakeErrorStatus(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { w.WriteHeader(503) }}
+	s := f.server(t)
+	if err := New("x", "tok", s.URL, s.Client()).Wake(context.Background()); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func organizerHandler(existing map[string][]map[string]any) func(w http.ResponseWriter, r *http.Request, b []byte) {
+	return func(w http.ResponseWriter, r *http.Request, b []byte) {
+		kind := strings.TrimPrefix(r.URL.Path, "/api/organizers/")
+		if r.Method == "GET" {
+			js(w, 200, map[string]any{"items": existing[kind]})
+			return
+		}
+		var in map[string]any
+		json.Unmarshal(b, &in)
+		js(w, 201, map[string]any{"id": "new-" + in["name"].(string), "name": in["name"], "slug": "s"})
+	}
+}
+
+func TestEnsureTagCreatesWhenMissing(t *testing.T) {
+	f := &fake{h: organizerHandler(nil)}
+	s := f.server(t)
+	c := New(s.URL, "tok", "", s.Client())
+	o, err := c.EnsureTag(context.Background(), "Dessert")
+	if err != nil || o["id"] != "new-Dessert" {
+		t.Fatalf("o=%v err=%v", o, err)
+	}
+	if f.reqs[0].Path != "/api/organizers/tags" || f.reqs[0].Query != "perPage=-1" || f.reqs[1].Method != "POST" {
+		t.Fatalf("reqs %+v", f.reqs)
+	}
+	if _, err := c.EnsureTag(context.Background(), "dessert"); err != nil || len(f.reqs) != 2 {
+		t.Fatalf("cache miss: %d reqs, err %v", len(f.reqs), err)
+	}
+}
+
+func TestEnsureCategoryReusesExisting(t *testing.T) {
+	f := &fake{h: organizerHandler(map[string][]map[string]any{"categories": {{"id": "c1", "name": "Dinner", "slug": "dinner"}}})}
+	s := f.server(t)
+	o, err := New(s.URL, "tok", "", s.Client()).EnsureCategory(context.Background(), "dINNER")
+	if err != nil || o["id"] != "c1" {
+		t.Fatalf("o=%v err=%v", o, err)
+	}
+	for _, r := range f.reqs {
+		if r.Method == "POST" {
+			t.Fatal("unexpected POST")
+		}
+	}
+}
+
+func recipeServer(t *testing.T, f *fake) *httptest.Server {
+	fixture, err := os.ReadFile("testdata/recipe.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	org := organizerHandler(map[string][]map[string]any{"categories": {{"id": "c1", "name": "Dinner"}}})
+	f.h = func(w http.ResponseWriter, r *http.Request, b []byte) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/organizers/"):
+			org(w, r, b)
+		case r.Method == "POST" && r.URL.Path == "/api/recipes":
+			js(w, 201, "my-slug")
+		case r.Method == "GET" && r.URL.Path == "/api/recipes/my-slug":
+			w.Header().Set("Content-Type", "application/json")
+			w.Write(fixture)
+		case r.Method == "PUT" && r.URL.Path == "/api/recipes/my-slug":
+			js(w, 200, map[string]any{"slug": "my-slug"})
+		default:
+			w.WriteHeader(404)
+		}
+	}
+	return f.server(t)
+}
+
+func putBody(t *testing.T, f *fake) map[string]any {
+	for _, r := range f.reqs {
+		if r.Method == "PUT" {
+			var m map[string]any
+			if err := json.Unmarshal(r.Body, &m); err != nil {
+				t.Fatal(err)
+			}
+			return m
+		}
+	}
+	t.Fatal("no PUT")
+	return nil
+}
+
+func TestCreateRecipeSequence(t *testing.T) {
+	f := &fake{}
+	s := recipeServer(t, f)
+	c := New(s.URL, "tok", "", s.Client())
+	slug, err := c.CreateRecipe(context.Background(), recipeimport.MealieRecipe{
+		Name: "Soup", OrgURL: "Book", Description: "d", Notes: "n", RecipeYield: "4",
+		PrepTime: "5 min", PerformTime: "10 min", TotalTime: "15 min",
+		Ingredients: []string{"1 cup a", "2 b"}, Steps: []string{"Mix", "Bake"},
+		Categories: []string{"Dinner"}, Tags: []string{"Quick"},
+	})
+	if err != nil || slug != "my-slug" {
+		t.Fatalf("slug=%q err=%v", slug, err)
+	}
+	for _, r := range f.reqs {
+		if r.Auth != "Bearer tok" {
+			t.Fatalf("%s %s auth %q", r.Method, r.Path, r.Auth)
+		}
+	}
+	var seq []string
+	for _, r := range f.reqs {
+		if r.Path == "/api/recipes" || strings.HasPrefix(r.Path, "/api/recipes/") {
+			seq = append(seq, r.Method)
+		}
+	}
+	if strings.Join(seq, ",") != "POST,GET,PUT" {
+		t.Fatalf("seq %v", seq)
+	}
+	m := putBody(t, f)
+	ings := m["recipeIngredient"].([]any)
+	if len(ings) != 2 || ings[0].(map[string]any)["note"] != "1 cup a" || ings[1].(map[string]any)["display"] != "2 b" {
+		t.Fatalf("ings %v", ings)
+	}
+	if id, _ := ings[0].(map[string]any)["referenceId"].(string); len(id) != 36 {
+		t.Fatalf("referenceId %v", ings[0])
+	}
+	steps := m["recipeInstructions"].([]any)
+	st := steps[0].(map[string]any)
+	if st["text"] != "Mix" || len(st["id"].(string)) != 36 || len(st["ingredientReferences"].([]any)) != 0 {
+		t.Fatalf("steps %v", steps)
+	}
+	if m["name"] != "Soup" || m["orgURL"] != "Book" || m["recipeYield"] != "4" || m["prepTime"] != "5 min" ||
+		m["performTime"] != "10 min" || m["totalTime"] != "15 min" || m["description"] != "d" {
+		t.Fatalf("fields %v", m)
+	}
+	notes := m["notes"].([]any)
+	if len(notes) != 1 || notes[0].(map[string]any)["text"] != "n" {
+		t.Fatalf("notes %v", notes)
+	}
+	if _, ok := m["settings"]; !ok {
+		t.Fatal("unknown field settings lost")
+	}
+	if tags := m["tags"].([]any); tags[0].(map[string]any)["name"] != "Quick" {
+		t.Fatalf("tags %v", tags)
+	}
+}
+
+func TestCreateRecipeSetsCategories(t *testing.T) {
+	f := &fake{}
+	s := recipeServer(t, f)
+	_, err := New(s.URL, "tok", "", s.Client()).CreateRecipe(context.Background(),
+		recipeimport.MealieRecipe{Name: "x", Categories: []string{"dinner", "Lunch"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cats := putBody(t, f)["recipeCategory"].([]any)
+	if len(cats) != 2 || cats[0].(map[string]any)["name"] != "Dinner" || cats[1].(map[string]any)["name"] != "Lunch" {
+		t.Fatalf("cats %v", cats)
+	}
+}
+
+func TestCreateRecipeEncodesEmptyAsArrays(t *testing.T) {
+	f := &fake{}
+	s := recipeServer(t, f)
+	if _, err := New(s.URL, "tok", "", s.Client()).CreateRecipe(context.Background(), recipeimport.MealieRecipe{Name: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]json.RawMessage
+	for _, r := range f.reqs {
+		if r.Method == "PUT" {
+			json.Unmarshal(r.Body, &raw)
+		}
+	}
+	for _, k := range []string{"recipeIngredient", "recipeInstructions", "recipeCategory", "tags", "notes"} {
+		if string(raw[k]) != "[]" {
+			t.Errorf("%s = %s, want []", k, raw[k])
+		}
+	}
+}
+
+func TestNameExists(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		js(w, 200, map[string]any{"items": []map[string]any{{"name": "Chili Soup"}, {"name": " chili "}}})
+	}}
+	s := f.server(t)
+	c := New(s.URL, "tok", "", s.Client())
+	if ok, err := c.NameExists(context.Background(), "Chili"); err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if ok, _ := c.NameExists(context.Background(), "Soup"); ok {
+		t.Fatal("substring must not match")
+	}
+	if f.reqs[0].Path != "/api/recipes" || f.reqs[0].Query != "search=Chili&perPage=50" {
+		t.Fatalf("req %+v", f.reqs[0])
+	}
+}
+
+func TestUploadAssetMultipartFields(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { js(w, 200, map[string]any{}) }}
+	s := f.server(t)
+	if err := New(s.URL, "tok", "", s.Client()).UploadAsset(context.Background(), "my-slug", "page-1", []byte("JPG")); err != nil {
+		t.Fatal(err)
+	}
+	r := f.reqs[0]
+	if r.Method != "POST" || r.Path != "/api/recipes/my-slug/assets" {
+		t.Fatalf("%s %s", r.Method, r.Path)
+	}
+	fields, file := parseMultipart(t, r)
+	if fields["name"] != "page-1" || fields["icon"] == "" || fields["extension"] != "jpg" || file != "JPG" {
+		t.Fatalf("fields %v file %q", fields, file)
+	}
+}
+
+func TestSetImage(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { js(w, 200, map[string]any{}) }}
+	s := f.server(t)
+	if err := New(s.URL, "tok", "", s.Client()).SetImage(context.Background(), "my-slug", []byte("JPG")); err != nil {
+		t.Fatal(err)
+	}
+	r := f.reqs[0]
+	fields, file := parseMultipart(t, r)
+	if r.Method != "PUT" || r.Path != "/api/recipes/my-slug/image" || fields["extension"] != "jpg" || file != "JPG" {
+		t.Fatalf("%+v %v %q", r, fields, file)
+	}
+}
+
+func parseMultipart(t *testing.T, r rec) (map[string]string, string) {
+	_, params, err := mime.ParseMediaType(r.CT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mr := multipart.NewReader(strings.NewReader(string(r.Body)), params["boundary"])
+	fields, file := map[string]string{}, ""
+	for {
+		p, err := mr.NextPart()
+		if err != nil {
+			break
+		}
+		b, _ := io.ReadAll(p)
+		if p.FormName() == "file" || p.FormName() == "image" {
+			file = string(b)
+		} else {
+			fields[p.FormName()] = string(b)
+		}
+	}
+	return fields, file
+}
+
+func TestServerErrorIsReturned(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.WriteHeader(500)
+		w.Write([]byte("boom tok-secret"))
+	}}
+	s := f.server(t)
+	_, err := New(s.URL, "tok-secret", "", s.Client()).CreateRecipe(context.Background(), recipeimport.MealieRecipe{Name: "x"})
+	if err == nil || !strings.Contains(err.Error(), "500") || !strings.Contains(err.Error(), "/api/recipes") || !strings.Contains(err.Error(), "POST") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestNotAwakeWhenHTMLReturned(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<html>starting</html>"))
+	}}
+	s := f.server(t)
+	_, err := New(s.URL, "tok", "", s.Client()).NameExists(context.Background(), "x")
+	if err == nil || !strings.Contains(err.Error(), "not awake") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRecipeURL(t *testing.T) {
+	if got := RecipeURL("https://r.example/", "a-b"); got != "https://r.example/g/home/r/a-b" {
+		t.Fatal(got)
+	}
+}

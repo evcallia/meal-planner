@@ -86,6 +86,14 @@ type Settings struct {
 	// from the API port so it is never routed by the reverse proxy and so
 	// needs no auth of its own (see cmd/server). Empty disables it entirely.
 	MetricsPort string
+
+	// Photo recipe import. RecipeImportDir empty disables the feature.
+	// MealiePublicURL is the browser-facing base used in notification links.
+	MealieURL       string
+	MealieToken     string
+	MealiePublicURL string
+	SablierURL      string
+	RecipeImportDir string
 }
 
 // loadDotEnv parses a .env file of KEY=VALUE lines. Missing file is fine.
@@ -209,6 +217,12 @@ func Load(envPath string) *Settings {
 		RecipeKeeperPollSeconds:     l.integer("RECIPE_KEEPER_POLL_SECONDS", 60),
 		RecipeKeeperIdlePollSeconds: l.integer("RECIPE_KEEPER_IDLE_POLL_SECONDS", 30*60),
 		MetricsPort:                 l.str("METRICS_PORT", "9100"),
+
+		MealieURL:       l.str("MEALIE_URL", ""),
+		MealieToken:     l.str("MEALIE_API_TOKEN", ""),
+		MealiePublicURL: l.str("MEALIE_PUBLIC_URL", "https://recipes.evancallia.com"),
+		SablierURL:      l.str("SABLIER_URL", ""),
+		RecipeImportDir: l.str("RECIPE_IMPORT_DIR", ""),
 	}
 }
 
