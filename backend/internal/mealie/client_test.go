@@ -151,7 +151,7 @@ func TestCreateRecipeSequence(t *testing.T) {
 	f := &fake{}
 	s := recipeServer(t, f)
 	c := New(s.URL, "tok", "", s.Client())
-	slug, err := c.CreateRecipe(context.Background(), recipeimport.MealieRecipe{
+	slug, err := createRecipe(c, context.Background(), recipeimport.MealieRecipe{
 		Name: "Soup", OrgURL: "Book", Description: "d", Notes: "n", RecipeYield: "4",
 		PrepTime: "5 min", PerformTime: "10 min", TotalTime: "15 min",
 		Ingredients: []string{"1 cup a", "2 b"}, Steps: []string{"Mix", "Bake"},
@@ -206,7 +206,7 @@ func TestCreateRecipeSequence(t *testing.T) {
 func TestCreateRecipeSetsCategories(t *testing.T) {
 	f := &fake{}
 	s := recipeServer(t, f)
-	_, err := New(s.URL, "tok", "", s.Client()).CreateRecipe(context.Background(),
+	_, err := createRecipe(New(s.URL, "tok", "", s.Client()), context.Background(),
 		recipeimport.MealieRecipe{Name: "x", Categories: []string{"dinner", "Lunch"}})
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +220,7 @@ func TestCreateRecipeSetsCategories(t *testing.T) {
 func TestCreateRecipeEncodesEmptyAsArrays(t *testing.T) {
 	f := &fake{}
 	s := recipeServer(t, f)
-	if _, err := New(s.URL, "tok", "", s.Client()).CreateRecipe(context.Background(), recipeimport.MealieRecipe{Name: "x"}); err != nil {
+	if _, err := createRecipe(New(s.URL, "tok", "", s.Client()), context.Background(), recipeimport.MealieRecipe{Name: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	var raw map[string]json.RawMessage
@@ -310,7 +310,7 @@ func TestServerErrorIsReturned(t *testing.T) {
 		w.Write([]byte("boom tok-secret"))
 	}}
 	s := f.server(t)
-	_, err := New(s.URL, "tok-secret", "", s.Client()).CreateRecipe(context.Background(), recipeimport.MealieRecipe{Name: "x"})
+	_, err := createRecipe(New(s.URL, "tok-secret", "", s.Client()), context.Background(), recipeimport.MealieRecipe{Name: "x"})
 	if err == nil || !strings.Contains(err.Error(), "500") || !strings.Contains(err.Error(), "/api/recipes") || !strings.Contains(err.Error(), "POST") {
 		t.Fatalf("err = %v", err)
 	}
@@ -353,4 +353,12 @@ func TestCreateEmptyThenUpdateRecipe(t *testing.T) {
 	if putBody(t, f)["name"] != "Soup" {
 		t.Fatal("update did not PUT the recipe")
 	}
+}
+
+func createRecipe(c *Client, ctx context.Context, r recipeimport.MealieRecipe) (string, error) {
+	slug, err := c.CreateEmpty(ctx, r.Name)
+	if err != nil {
+		return "", err
+	}
+	return slug, c.UpdateRecipe(ctx, slug, r)
 }

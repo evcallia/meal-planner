@@ -2,9 +2,11 @@ package processor
 
 import (
 	"bytes"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +56,18 @@ func TestCropJPEGClampsAndRejectsInvalid(t *testing.T) {
 	}
 	if _, err := CropJPEG([]byte("nope"), [4]float64{0, 0, 1, 1}); err == nil {
 		t.Error("garbage accepted")
+	}
+}
+
+func TestCropJPEGRejectsHugeDimensions(t *testing.T) {
+	src := testJPEG(t, 10, 10)
+	i := bytes.Index(src, []byte{0xFF, 0xC0})
+	if i < 0 {
+		t.Fatal("no SOF0")
+	}
+	binary.BigEndian.PutUint16(src[i+5:], 10000)
+	binary.BigEndian.PutUint16(src[i+7:], 10000)
+	if _, err := CropJPEG(src, [4]float64{0, 0, 1, 1}); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("err = %v", err)
 	}
 }

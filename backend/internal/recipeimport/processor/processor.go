@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,36 @@ type Processor struct {
 	PublicURL      string // base for recipe links in notifications
 	Interval       time.Duration
 	MaxMealieTries int
+	// RetryDelays[n-1] is the wait after the nth Mealie failure (last entry
+	// repeats); nil means defaultDelays.
+	RetryDelays []time.Duration
+	Now         func() time.Time // nil means time.Now
+}
+
+var defaultDelays = []time.Duration{10 * time.Second, 30 * time.Second, 2 * time.Minute, 10 * time.Minute}
+
+func (p *Processor) now() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return time.Now()
+}
+
+func (p *Processor) delay(tries int) time.Duration {
+	d := p.RetryDelays
+	if d == nil {
+		d = defaultDelays
+	}
+	if len(d) == 0 {
+		return 0
+	}
+	if tries < 1 {
+		tries = 1
+	}
+	if tries > len(d) {
+		tries = len(d)
+	}
+	return d[tries-1]
 }
 
 // Run ticks every Interval and prunes old archives daily, until ctx ends.
@@ -97,6 +128,9 @@ func (p *Processor) process(ctx context.Context, j recipeimport.Job) error {
 	if j.State == "failed" {
 		return p.fail(j, j.Error)
 	}
+	if at, err := p.Store.RetryAfter(j.ID); err == nil && p.now().Before(at) {
+		return nil
+	}
 	res, err := p.Store.ReadResult(j.ID)
 	if err != nil {
 		return p.fail(j, "Could not read the extraction result: "+err.Error())
@@ -105,29 +139,34 @@ func (p *Processor) process(ctx context.Context, j recipeimport.Job) error {
 		return p.fail(j, noRecipeMsg)
 	}
 	slugs, err := p.createAll(ctx, j, res)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	if err == nil {
+		if err = p.Store.Archive(j.ID, slugs); err == nil {
+			p.notifySuccess(j, res, slugs)
+			return nil
 		}
-		tries, merr := p.Store.MarkMealieError(j.ID, err.Error())
-		if merr != nil {
-			return merr
-		}
-		if tries >= p.maxTries() {
-			return p.fail(j, err.Error())
-		}
-		return nil
 	}
-	if err := p.Store.Archive(j.ID, slugs); err != nil {
-		return err
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
-	p.notifySuccess(j, res, slugs)
-	return nil
+	tries, merr := p.Store.MarkMealieError(j.ID, err.Error())
+	if merr != nil {
+		return merr
+	}
+	if tries >= p.maxTries() {
+		return p.fail(j, err.Error())
+	}
+	return p.Store.SetRetryAfter(j.ID, p.now().Add(p.delay(tries)))
 }
 
 // createAll creates (or reuses) every recipe in the job and returns the
-// slugs in recipe order.
-func (p *Processor) createAll(ctx context.Context, j recipeimport.Job, res recipeimport.ExtractResult) ([]string, error) {
+// slugs in recipe order. A panic is returned as an error.
+func (p *Processor) createAll(ctx context.Context, j recipeimport.Job, res recipeimport.ExtractResult) (slugs []string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("recipe import: job %s panicked: %v\n%s", j.ID, r, debug.Stack())
+			slugs, err = nil, fmt.Errorf("panic: %v", r)
+		}
+	}()
 	if err := p.Mealie.Wake(ctx); err != nil {
 		return nil, err
 	}
@@ -135,30 +174,30 @@ func (p *Processor) createAll(ctx context.Context, j recipeimport.Job, res recip
 	if err != nil {
 		return nil, err
 	}
-	slugs, err := p.Store.Created(j.ID)
+	created, err := p.Store.Created(j.ID)
 	if err != nil {
 		return nil, err
 	}
 	for i, rr := range res.Recipes {
 		mr := recipeimport.ToMealie(rr, j.Meta.Book)
-		if i >= len(slugs) {
+		if i >= len(created) {
 			dup, err := p.Mealie.NameExists(ctx, mr.Name)
 			if err != nil {
 				return nil, err
-			}
-			if dup {
-				mr.Tags = append(mr.Tags, "possible-duplicate")
 			}
 			slug, err := p.Mealie.CreateEmpty(ctx, mr.Name)
 			if err != nil {
 				return nil, err
 			}
-			slugs = append(slugs, slug)
-			if err := p.Store.RecordCreated(j.ID, slugs); err != nil {
+			created = append(created, recipeimport.CreatedRecipe{Slug: slug, Duplicate: dup})
+			if err := p.Store.RecordCreated(j.ID, created); err != nil {
 				return nil, err
 			}
 		}
-		slug := slugs[i]
+		slug := created[i].Slug
+		if created[i].Duplicate {
+			mr.Tags = append(mr.Tags, "possible-duplicate")
+		}
 		if err := p.Mealie.UpdateRecipe(ctx, slug, mr); err != nil {
 			return nil, err
 		}
@@ -170,6 +209,10 @@ func (p *Processor) createAll(ctx context.Context, j recipeimport.Job, res recip
 		if err := p.setDishImage(ctx, slug, rr, images); err != nil {
 			return nil, err
 		}
+	}
+	slugs = make([]string, len(created))
+	for i, c := range created {
+		slugs[i] = c.Slug
 	}
 	return slugs, nil
 }
@@ -200,20 +243,37 @@ func (p *Processor) fail(j recipeimport.Job, reason string) error {
 }
 
 func (p *Processor) notifyOnce(j recipeimport.Job, n Notice) {
-	if done, err := p.Store.Notified(j.ID); err != nil || done {
+	done, err := p.Store.Notified(j.ID)
+	if err != nil {
+		log.Printf("recipe import: job %s: notified check: %v", j.ID, err)
+		return
+	}
+	if done {
 		return
 	}
 	if err := p.Store.MarkNotified(j.ID); err != nil {
+		log.Printf("recipe import: job %s: mark notified: %v", j.ID, err)
 		return
 	}
-	if p.Notify != nil && n.UserSub != "" {
-		p.Notify(n)
+	p.send(n)
+}
+
+// send calls Notify, containing a panic from the push layer.
+func (p *Processor) send(n Notice) {
+	if p.Notify == nil || n.UserSub == "" {
+		return
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("recipe import: notify for job %s panicked: %v", n.JobID, r)
+		}
+	}()
+	p.Notify(n)
 }
 
 // notifySuccess runs after Archive, so it is at-most-once without a marker.
 func (p *Processor) notifySuccess(j recipeimport.Job, res recipeimport.ExtractResult, slugs []string) {
-	if p.Notify == nil || j.Meta.UserSub == "" || len(slugs) == 0 {
+	if len(slugs) == 0 {
 		return
 	}
 	first := recipeimport.ToMealie(res.Recipes[0], j.Meta.Book)
@@ -221,7 +281,7 @@ func (p *Processor) notifySuccess(j recipeimport.Job, res recipeimport.ExtractRe
 	if n := len(res.Recipes); n > 1 {
 		title = fmt.Sprintf("Recipes added: %s + %d more", first.Name, n-1)
 	}
-	p.Notify(Notice{
+	p.send(Notice{
 		UserSub: j.Meta.UserSub, JobID: j.ID, Title: title, Body: first.OrgURL,
 		URL: mealie.RecipeURL(p.PublicURL, slugs[0]),
 	})

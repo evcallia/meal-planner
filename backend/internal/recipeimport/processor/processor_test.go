@@ -25,6 +25,8 @@ type fakeMealie struct {
 	failCreate  int // remaining CreateEmpty failures
 	failUpdate  int // remaining UpdateRecipe failures
 	createCalls int
+	failAsset   int
+	panicUpdate bool
 }
 
 func newFake() *fakeMealie {
@@ -50,6 +52,9 @@ func (f *fakeMealie) CreateEmpty(_ context.Context, name string) (string, error)
 }
 func (f *fakeMealie) UpdateRecipe(_ context.Context, slug string, r recipeimport.MealieRecipe) error {
 	f.log("update")
+	if f.panicUpdate {
+		panic("boom")
+	}
 	if f.failUpdate > 0 {
 		f.failUpdate--
 		return errors.New("update failed")
@@ -57,15 +62,16 @@ func (f *fakeMealie) UpdateRecipe(_ context.Context, slug string, r recipeimport
 	f.updates[slug] = r
 	return nil
 }
-func (f *fakeMealie) CreateRecipe(context.Context, recipeimport.MealieRecipe) (string, error) {
-	return "", errors.New("unused")
-}
 func (f *fakeMealie) EnsureTag(context.Context, string) (mealie.Organizer, error) { return nil, nil }
 func (f *fakeMealie) EnsureCategory(context.Context, string) (mealie.Organizer, error) {
 	return nil, nil
 }
 func (f *fakeMealie) UploadAsset(_ context.Context, slug, name string, _ []byte) error {
 	f.log("asset")
+	if f.failAsset > 0 {
+		f.failAsset--
+		return errors.New("asset failed")
+	}
 	f.assets[slug] = append(f.assets[slug], name)
 	return nil
 }
@@ -83,12 +89,14 @@ type harness struct {
 	m     *fakeMealie
 	p     *Processor
 	notes []note
+	now   time.Time
 }
 
 func newHarness(t *testing.T) *harness {
-	h := &harness{t: t, store: recipeimport.Store{Root: t.TempDir()}, m: newFake()}
+	h := &harness{now: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), t: t, store: recipeimport.Store{Root: t.TempDir()}, m: newFake()}
 	h.p = &Processor{
 		Store: h.store, Mealie: h.m, PublicURL: "https://r.example", MaxMealieTries: 5,
+		Now:    func() time.Time { return h.now },
 		Notify: func(n Notice) { h.notes = append(h.notes, note{n.UserSub, n.JobID, n.Title, n.Body, n.URL}) },
 	}
 	return h
@@ -114,8 +122,10 @@ func (h *harness) job(files map[string]string) string {
 	return id
 }
 
+// tick advances the clock past any backoff, then runs one pass.
 func (h *harness) tick() {
 	h.t.Helper()
+	h.now = h.now.Add(time.Hour)
 	if err := h.p.ProcessOnce(context.Background()); err != nil {
 		h.t.Fatal(err)
 	}
@@ -342,5 +352,104 @@ func TestRunProcessesAndStops(t *testing.T) {
 	}
 	if !h.has("archive", id, "mealie.json") {
 		t.Fatal("Run never processed the job")
+	}
+}
+
+func TestDuplicateFlagSurvivesRetry(t *testing.T) {
+	h := newHarness(t)
+	h.m.existing["Soup"] = true
+	h.job(map[string]string{"result.json": oneRecipe})
+	h.m.failAsset = 1
+	h.tick()
+	h.m.existing["Soup"] = false
+	h.tick()
+	found := false
+	for _, tg := range h.m.updates["slug-a"].Tags {
+		found = found || tg == "possible-duplicate"
+	}
+	if !found || h.m.createCalls != 1 {
+		t.Fatalf("tags %v creates %d", h.m.updates["slug-a"].Tags, h.m.createCalls)
+	}
+}
+
+func TestPanicIsContainedAndCounted(t *testing.T) {
+	h := newHarness(t)
+	id := h.job(map[string]string{"result.json": oneRecipe})
+	h.m.panicUpdate = true
+	for i := 0; i < 4; i++ {
+		h.tick()
+	}
+	if h.has("done", id, "failed.txt") || h.read("done", id, "mealie_tries") != "4" {
+		t.Fatal("panic not counted as a try")
+	}
+	h.tick()
+	if !strings.Contains(h.read("done", id, "failed.txt"), "panic") {
+		t.Fatal("not failed after cap")
+	}
+}
+
+func TestNotifyPanicIsContained(t *testing.T) {
+	h := newHarness(t)
+	h.p.Notify = func(Notice) { panic("push down") }
+	id := h.job(map[string]string{"result.json": oneRecipe})
+	h.tick()
+	if !h.has("archive", id, "mealie.json") {
+		t.Fatal("job lost to notify panic")
+	}
+}
+
+func TestArchiveFailureCounted(t *testing.T) {
+	h := newHarness(t)
+	id := h.job(map[string]string{"result.json": oneRecipe})
+	arch := filepath.Join(h.store.Root, "archive")
+	os.Remove(arch)
+	if err := os.WriteFile(arch, nil, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 4; i++ {
+		h.tick()
+	}
+	if h.has("done", id, "failed.txt") || h.read("done", id, "mealie_tries") != "4" {
+		t.Fatal("archive failure not counted")
+	}
+	h.tick()
+	if !h.has("done", id, "failed.txt") {
+		t.Fatal("never gave up")
+	}
+	if h.m.createCalls != 1 {
+		t.Fatalf("recipes recreated: %d", h.m.createCalls)
+	}
+}
+
+func TestBackoffBetweenTries(t *testing.T) {
+	h := newHarness(t)
+	id := h.job(map[string]string{"result.json": oneRecipe})
+	h.m.failCreate = 100
+	run := func() { h.t.Helper(); h.tick2() }
+	run()
+	want := []time.Duration{10 * time.Second, 30 * time.Second, 2 * time.Minute, 10 * time.Minute}
+	for i, d := range want {
+		calls := len(h.m.calls)
+		h.now = h.now.Add(d - time.Second)
+		run()
+		if len(h.m.calls) != calls {
+			t.Fatalf("retry %d ran %v early", i, time.Second)
+		}
+		h.now = h.now.Add(time.Second)
+		run()
+		if len(h.m.calls) == calls {
+			t.Fatalf("retry %d did not run after %v", i, d)
+		}
+	}
+	if !h.has("done", id, "failed.txt") {
+		t.Fatal("not failed after 5 tries")
+	}
+}
+
+// tick2 runs one pass without moving the clock.
+func (h *harness) tick2() {
+	h.t.Helper()
+	if err := h.p.ProcessOnce(context.Background()); err != nil {
+		h.t.Fatal(err)
 	}
 }

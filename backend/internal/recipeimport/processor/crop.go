@@ -8,11 +8,21 @@ import (
 	"math"
 )
 
-const cropQuality = 85
+const (
+	cropQuality = 85
+	maxPixels   = 40_000_000
+)
 
 // CropJPEG crops a JPEG to box = [x0, y0, x1, y1] as fractions of the image,
 // clamped to [0,1]. A box that is empty after clamping is an error.
 func CropJPEG(jpg []byte, box [4]float64) ([]byte, error) {
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(jpg))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
+		return nil, errors.New("image too large to crop")
+	}
 	img, err := jpeg.Decode(bytes.NewReader(jpg))
 	if err != nil {
 		return nil, err

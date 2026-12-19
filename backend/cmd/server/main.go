@@ -217,6 +217,9 @@ func main() {
 				Interval:       3 * time.Second,
 				MaxMealieTries: 5,
 				Notify: func(n processor.Notice) {
+					if application.Push == nil {
+						return
+					}
 					application.Push.SendToUsers(map[string]bool{n.UserSub: true}, "recipe_import", push.Notification{
 						Title: n.Title, Body: n.Body, Tag: "recipe-import-" + n.JobID, URL: n.URL,
 					}, "", "")

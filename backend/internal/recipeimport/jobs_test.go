@@ -429,13 +429,13 @@ func TestCreatedAndNotifiedMarkers(t *testing.T) {
 	if got, err := s.Created(id); err != nil || got != nil {
 		t.Fatalf("empty Created = %v %v", got, err)
 	}
-	if err := s.RecordCreated(id, []string{"a", "b"}); err != nil {
+	if err := s.RecordCreated(id, []CreatedRecipe{{Slug: "a"}, {Slug: "b", Duplicate: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordCreated(id, []string{"a", "b", "c"}); err != nil {
+	if err := s.RecordCreated(id, []CreatedRecipe{{Slug: "a"}, {Slug: "b", Duplicate: true}, {Slug: "c"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Created(id); !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
+	if got, _ := s.Created(id); !(len(got) == 3 && got[1].Slug == "b" && got[1].Duplicate && !got[2].Duplicate) {
 		t.Fatalf("Created = %v", got)
 	}
 	if n, _ := s.Notified(id); n {
@@ -447,11 +447,18 @@ func TestCreatedAndNotifiedMarkers(t *testing.T) {
 	if n, _ := s.Notified(id); !n {
 		t.Fatal("not notified after mark")
 	}
+	when := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := s.SetRetryAfter(id, when); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.RetryAfter(id); !got.Equal(when) {
+		t.Fatalf("RetryAfter = %v", got)
+	}
 	write(t, s, "done", id, "failed.txt", "x")
 	if err := s.Requeue(id); err != nil {
 		t.Fatal(err)
 	}
-	if exists(s, "queue", id, "created.json") || exists(s, "queue", id, "notified") {
+	if exists(s, "queue", id, "created.json") || exists(s, "queue", id, "notified") || exists(s, "queue", id, "mealie_retry_at") {
 		t.Fatal("Requeue left run state")
 	}
 }

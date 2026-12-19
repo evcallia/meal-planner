@@ -240,15 +240,6 @@ func (c *Client) CreateEmpty(ctx context.Context, name string) (string, error) {
 	return slug, nil
 }
 
-// CreateRecipe is CreateEmpty followed by UpdateRecipe.
-func (c *Client) CreateRecipe(ctx context.Context, r recipeimport.MealieRecipe) (string, error) {
-	slug, err := c.CreateEmpty(ctx, r.Name)
-	if err != nil {
-		return "", err
-	}
-	return slug, c.UpdateRecipe(ctx, slug, r)
-}
-
 // UpdateRecipe fills in an existing recipe. The full GET body is sent back on
 // PUT so fields not set here are preserved; safe to repeat.
 func (c *Client) UpdateRecipe(ctx context.Context, slug string, r recipeimport.MealieRecipe) error {

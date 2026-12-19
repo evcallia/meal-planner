@@ -489,7 +489,7 @@ func (s Store) Requeue(id string) error {
 	if err := r.Rename(dir, tmp); err != nil {
 		return err
 	}
-	for _, f := range []string{"error.txt", "failed.txt", "mealie_error.txt", "mealie_tries", ".attempts", "result.json", "notified", "created.json"} {
+	for _, f := range []string{"error.txt", "failed.txt", "mealie_error.txt", "mealie_tries", ".attempts", "result.json", "notified", "created.json", "mealie_retry_at"} {
 		if err := r.Remove(rel(tmp, f)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -520,27 +520,34 @@ func (s Store) Prune(olderThan time.Duration) error {
 	return errors.Join(errs...)
 }
 
-// RecordCreated stores the Mealie slugs created so far, in recipe order, so a
-// retry reuses them instead of creating duplicates.
-func (s Store) RecordCreated(id string, slugs []string) error {
+// CreatedRecipe is a Mealie recipe made for a job; Duplicate remembers the
+// possible-duplicate decision so a retry reapplies it.
+type CreatedRecipe struct {
+	Slug      string `json:"slug"`
+	Duplicate bool   `json:"duplicate"`
+}
+
+// RecordCreated stores the Mealie recipes created so far, in recipe order, so
+// a retry reuses them instead of creating duplicates.
+func (s Store) RecordCreated(id string, created []CreatedRecipe) error {
 	r, err := s.openDone(id)
 	if err != nil {
 		return err
 	}
 	defer r.Close()
-	if slugs == nil {
-		slugs = []string{}
+	if created == nil {
+		created = []CreatedRecipe{}
 	}
-	b, err := json.Marshal(map[string][]string{"slugs": slugs})
+	b, err := json.Marshal(map[string][]CreatedRecipe{"recipes": created})
 	if err != nil {
 		return err
 	}
 	return writeFile(r, rel(dirDone, id, "created.json"), b)
 }
 
-// Created returns the slugs recorded by RecordCreated; none recorded is not
+// Created returns the recipes recorded by RecordCreated; none recorded is not
 // an error.
-func (s Store) Created(id string) ([]string, error) {
+func (s Store) Created(id string) ([]CreatedRecipe, error) {
 	r, err := s.openDone(id)
 	if err != nil {
 		return nil, err
@@ -554,12 +561,40 @@ func (s Store) Created(id string) ([]string, error) {
 		return nil, err
 	}
 	var m struct {
-		Slugs []string `json:"slugs"`
+		Recipes []CreatedRecipe `json:"recipes"`
 	}
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	return m.Slugs, nil
+	return m.Recipes, nil
+}
+
+// SetRetryAfter records the earliest time the processor may retry the job.
+func (s Store) SetRetryAfter(id string, t time.Time) error {
+	r, err := s.openDone(id)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return writeFile(r, rel(dirDone, id, "mealie_retry_at"), []byte(t.UTC().Format(time.RFC3339)))
+}
+
+// RetryAfter returns the time set by SetRetryAfter, or the zero time.
+func (s Store) RetryAfter(id string) (time.Time, error) {
+	r, err := s.openDone(id)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer r.Close()
+	txt, ok := readText(r, rel(dirDone, id), "mealie_retry_at")
+	if !ok {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, txt)
+	if err != nil {
+		return time.Time{}, nil
+	}
+	return t, nil
 }
 
 // Notified reports whether the job's outcome has been announced.
