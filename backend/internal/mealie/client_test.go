@@ -187,7 +187,7 @@ func TestCreateRecipeSequence(t *testing.T) {
 	if st["text"] != "Mix" || len(st["id"].(string)) != 36 || len(st["ingredientReferences"].([]any)) != 0 {
 		t.Fatalf("steps %v", steps)
 	}
-	if m["name"] != "Soup" || m["orgURL"] != "Book" || m["recipeYield"] != "4" || m["prepTime"] != "5 min" ||
+	if m["name"] != "Salmon Cakes" || m["orgURL"] != "Book" || m["recipeYield"] != "4" || m["prepTime"] != "5 min" ||
 		m["performTime"] != "10 min" || m["totalTime"] != "15 min" || m["description"] != "d" {
 		t.Fatalf("fields %v", m)
 	}
@@ -350,7 +350,7 @@ func TestCreateEmptyThenUpdateRecipe(t *testing.T) {
 	if err := c.UpdateRecipe(context.Background(), slug, recipeimport.MealieRecipe{Name: "Soup", Steps: []string{"Mix"}}); err != nil {
 		t.Fatal(err)
 	}
-	if putBody(t, f)["name"] != "Soup" {
+	if putBody(t, f)["recipeInstructions"] == nil {
 		t.Fatal("update did not PUT the recipe")
 	}
 }
@@ -361,4 +361,59 @@ func createRecipe(c *Client, ctx context.Context, r recipeimport.MealieRecipe) (
 		return "", err
 	}
 	return slug, c.UpdateRecipe(ctx, slug, r)
+}
+
+// dupServer mimics Mealie's name collisions: a taken name creates "<slug>-1"
+// named "<name> (1)", and a PUT whose name slugifies to another recipe's slug
+// is rejected.
+func dupServer(t *testing.T, f *fake, taken string) *httptest.Server {
+	takenSlug := strings.ToLower(strings.ReplaceAll(taken, " ", "-"))
+	f.h = func(w http.ResponseWriter, r *http.Request, b []byte) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/organizers/"):
+			organizerHandler(nil)(w, r, b)
+		case r.Method == "POST" && r.URL.Path == "/api/recipes":
+			var in map[string]string
+			json.Unmarshal(b, &in)
+			if strings.EqualFold(in["name"], taken) {
+				js(w, 201, takenSlug+"-1")
+				return
+			}
+			js(w, 201, "fresh")
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/recipes/"):
+			name := "fresh"
+			if strings.HasSuffix(r.URL.Path, "-1") {
+				name = taken + " (1)"
+			}
+			js(w, 200, map[string]any{"id": "id-1", "slug": strings.TrimPrefix(r.URL.Path, "/api/recipes/"), "name": name, "groupId": "g"})
+		case r.Method == "PUT" && strings.HasPrefix(r.URL.Path, "/api/recipes/"):
+			var in map[string]any
+			json.Unmarshal(b, &in)
+			if n, _ := in["name"].(string); strings.EqualFold(n, taken) {
+				js(w, 400, map[string]any{"detail": map[string]string{"message": "Recipe already exists"}})
+				return
+			}
+			js(w, 200, in)
+		default:
+			w.WriteHeader(404)
+		}
+	}
+	return f.server(t)
+}
+
+func TestUpdateRecipeKeepsServerName(t *testing.T) {
+	f := &fake{}
+	s := dupServer(t, f, "Lamb Burgers")
+	c := New(s.URL, "tok", "", s.Client())
+	slug, err := createRecipe(c, context.Background(), recipeimport.MealieRecipe{Name: "Lamb Burgers", Steps: []string{"Grill"}})
+	if err != nil {
+		t.Fatalf("duplicate name must not fail: %v", err)
+	}
+	if slug != "lamb-burgers-1" {
+		t.Fatalf("slug %q", slug)
+	}
+	m := putBody(t, f)
+	if m["name"] != "Lamb Burgers (1)" || m["slug"] != "lamb-burgers-1" || m["id"] != "id-1" || m["groupId"] != "g" {
+		t.Fatalf("server-owned fields overwritten: %v", m)
+	}
 }

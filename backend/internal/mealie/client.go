@@ -274,7 +274,8 @@ func (c *Client) UpdateRecipe(ctx context.Context, slug string, r recipeimport.M
 	if r.Notes != "" {
 		notes = append(notes, map[string]any{"title": "", "text": r.Notes})
 	}
-	m["name"] = r.Name
+	// name, slug and ids stay as the GET returned them: Mealie renames a
+	// duplicate to "<name> (1)", and a PUT with the original name is rejected.
 	m["orgURL"] = r.OrgURL
 	m["description"] = r.Description
 	m["notes"] = notes
