@@ -155,3 +155,14 @@ func TestResultUnmarshalsSample(t *testing.T) {
 		t.Fatalf("page = %v", rec.Page)
 	}
 }
+
+// The claude CLI refuses --json-schema when the schema carries a "$schema" key.
+func TestSchemaHasNoDollarSchema(t *testing.T) {
+	var s map[string]any
+	if err := json.Unmarshal(Schema(), &s); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s["$schema"]; ok {
+		t.Fatal("Schema() must not contain $schema")
+	}
+}
