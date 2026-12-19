@@ -194,6 +194,13 @@ describe('RecipeImportView status list', () => {
     await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2));
   });
 
+  it('shows recipe titles once parsed, with the book underneath', async () => {
+    mockList.mockResolvedValue([job({ state: 'done', book: 'Thrive', titles: ['Soup', 'Bread'], recipe_urls: ['https://m/r/1'] })]);
+    render(<RecipeImportView />);
+    expect(await screen.findByText('Soup, Bread')).toBeInTheDocument();
+    expect(screen.getByText('Thrive')).toBeInTheDocument();
+  });
+
   it('links each recipe of a done job to Mealie', async () => {
     mockList.mockResolvedValue([job({ state: 'done', recipe_urls: ['https://m/r/1', 'https://m/r/2'] })]);
     render(<RecipeImportView />);

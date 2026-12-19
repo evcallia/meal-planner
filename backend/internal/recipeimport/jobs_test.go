@@ -544,3 +544,36 @@ func TestInitCreatesRootAndStageDirs(t *testing.T) {
 		}
 	}
 }
+
+func TestListTitlesFromResult(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	write(t, s, "done", id, "result.json", `{"contains_recipe":true,"recipes":[{"name":" Soup "},{"name":""},{"name":"Bread"}]}`)
+	jobs, err := s.List()
+	if err != nil || len(jobs) != 1 || !reflect.DeepEqual(jobs[0].Titles, []string{"Soup", "Bread"}) {
+		t.Fatalf("%+v %v", jobs, err)
+	}
+	if err := s.Archive(id, []string{"soup", "bread"}); err != nil {
+		t.Fatal(err)
+	}
+	jobs, _ = s.List()
+	if !reflect.DeepEqual(jobs[0].Titles, []string{"Soup", "Bread"}) {
+		t.Fatalf("archived titles %v", jobs[0].Titles)
+	}
+	id2 := enqueue(t, s)
+	for _, j := range mustList(t, s) {
+		if j.ID == id2 && j.Titles != nil {
+			t.Fatalf("queued job has titles %v", j.Titles)
+		}
+	}
+}
+
+func mustList(t *testing.T, s Store) []Job {
+	t.Helper()
+	jobs, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jobs
+}

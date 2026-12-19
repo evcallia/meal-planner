@@ -54,6 +54,7 @@ type Job struct {
 	Meta      JobMeta
 	Error     string
 	Slugs     []string
+	Titles    []string
 	CreatedAt time.Time
 }
 
@@ -265,6 +266,9 @@ func load(r *os.Root, state, id string) Job {
 			j.CreatedAt = fi.ModTime().UTC()
 		}
 	}
+	if state == dirDone || state == dirArchive {
+		j.Titles = readTitles(r, dir)
+	}
 	switch state {
 	case dirTmp, dirQueue:
 		j.State = "queued"
@@ -289,6 +293,24 @@ func load(r *os.Root, state, id string) Job {
 		}
 	}
 	return j
+}
+
+func readTitles(r *os.Root, dir string) []string {
+	b, err := readRegular(r, rel(dir, "result.json"), maxJSONSize)
+	if err != nil {
+		return nil
+	}
+	var res ExtractResult
+	if json.Unmarshal(b, &res) != nil {
+		return nil
+	}
+	var titles []string
+	for _, rec := range res.Recipes {
+		if t := strings.TrimSpace(rec.Name); t != "" {
+			titles = append(titles, t)
+		}
+	}
+	return titles
 }
 
 // list scans the given states in order; a job seen in a later state replaces

@@ -185,6 +185,7 @@ type recipeImportRow struct {
 	Error      string   `json:"error"`
 	CreatedAt  string   `json:"created_at"`
 	RecipeURLs []string `json:"recipe_urls"`
+	Titles     []string `json:"titles"`
 }
 
 func (a *App) handleRecipeImportList(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
@@ -203,9 +204,14 @@ func (a *App) handleRecipeImportList(w http.ResponseWriter, r *http.Request, use
 		for _, slug := range j.Slugs {
 			urls = append(urls, mealie.RecipeURL(a.MealiePublicURL, slug))
 		}
+		titles := j.Titles
+		if titles == nil {
+			titles = []string{}
+		}
 		rows = append(rows, recipeImportRow{
 			ID: j.ID, State: j.State, Book: j.Meta.Book, Error: j.Error,
 			CreatedAt: j.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"), RecipeURLs: urls,
+			Titles: titles,
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, rows)

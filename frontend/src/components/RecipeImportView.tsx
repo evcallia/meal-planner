@@ -247,8 +247,13 @@ export function RecipeImportView() {
             {jobs.map(job => (
               <li key={job.id} className="rounded-lg bg-white dark:bg-gray-800 shadow p-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  {job.book && (
-                    <div className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{job.book}</div>
+                  {job.titles && job.titles.length > 0 ? (
+                    <>
+                      <div className="text-sm font-medium text-gray-900 dark:text-gray-100 break-words">{job.titles.join(', ')}</div>
+                      {job.book && <div className="truncate text-xs text-gray-500 dark:text-gray-400">{job.book}</div>}
+                    </>
+                  ) : (
+                    job.book && <div className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{job.book}</div>
                   )}
                   <div className="text-sm text-gray-600 dark:text-gray-400 break-words">
                     {job.state === 'failed' ? `Failed: ${job.error ?? 'Unknown error'}` : STATE_LABELS[job.state]}

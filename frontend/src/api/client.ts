@@ -934,6 +934,7 @@ export interface RecipeImportJob {
   error: string | null;
   created_at: string;
   recipe_urls: string[];
+  titles?: string[];
 }
 
 const RECIPE_IMPORT_UPLOAD_TIMEOUT = 120000;
