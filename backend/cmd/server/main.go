@@ -207,6 +207,8 @@ func main() {
 	// RECIPE_IMPORT_DIR is set; needs Mealie credentials too.
 	var cancelRecipeImport context.CancelFunc
 	if settings.RecipeImportDir != "" {
+		application.RecipeImports = &recipeimport.Store{Root: settings.RecipeImportDir}
+		application.MealiePublicURL = settings.MealiePublicURL
 		if settings.MealieURL == "" || settings.MealieToken == "" {
 			log.Printf("recipe import: RECIPE_IMPORT_DIR set but MEALIE_URL/MEALIE_API_TOKEN missing; processor not started")
 		} else {

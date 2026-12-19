@@ -1,0 +1,188 @@
+package app
+
+import (
+	"bytes"
+	"errors"
+	"image"
+	_ "image/jpeg" // registers the decoder for image.DecodeConfig
+	"io"
+	"log"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"mealplanner/internal/httpx"
+	"mealplanner/internal/mealie"
+	"mealplanner/internal/recipeimport"
+	"mealplanner/internal/session"
+)
+
+const (
+	importMaxImages = 8
+	importMaxImage  = 10 << 20
+	importMaxPixels = 40_000_000
+	importMaxBook   = 100
+	// Body cap: all images plus slack for multipart framing and the book field.
+	importBodyLimit = importMaxImages*importMaxImage + 1<<20
+)
+
+func isTooLarge(err error) bool {
+	var mb *http.MaxBytesError
+	return errors.As(err, &mb)
+}
+
+// readImportForm streams the multipart body: repeated "images" file parts in
+// order plus an optional "book" field. Returns an HTTP status for failures.
+func readImportForm(r *http.Request) (images [][]byte, book string, status int, msg string) {
+	mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mt != "multipart/form-data" || params["boundary"] == "" {
+		return nil, "", http.StatusBadRequest, "Expected multipart/form-data"
+	}
+	mr := multipart.NewReader(r.Body, params["boundary"])
+	for {
+		part, err := mr.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			if isTooLarge(err) {
+				return nil, "", http.StatusRequestEntityTooLarge, "Upload too large"
+			}
+			return nil, "", http.StatusBadRequest, "Malformed multipart body"
+		}
+		switch part.FormName() {
+		case "images":
+			if len(images) >= importMaxImages {
+				return nil, "", http.StatusBadRequest, "At most 8 images"
+			}
+			data, err := io.ReadAll(io.LimitReader(part, importMaxImage+1))
+			if err != nil {
+				if isTooLarge(err) {
+					return nil, "", http.StatusRequestEntityTooLarge, "Upload too large"
+				}
+				return nil, "", http.StatusBadRequest, "Malformed multipart body"
+			}
+			if len(data) > importMaxImage {
+				return nil, "", http.StatusRequestEntityTooLarge, "Image larger than 10 MB"
+			}
+			images = append(images, data)
+		case "book":
+			data, err := io.ReadAll(io.LimitReader(part, 4*importMaxBook+1))
+			if err != nil {
+				if isTooLarge(err) {
+					return nil, "", http.StatusRequestEntityTooLarge, "Upload too large"
+				}
+				return nil, "", http.StatusBadRequest, "Malformed multipart body"
+			}
+			book = strings.TrimSpace(string(data))
+			if len(data) > 4*importMaxBook || utf8.RuneCountInString(book) > importMaxBook {
+				return nil, "", http.StatusBadRequest, "book must be at most 100 characters"
+			}
+		}
+	}
+	return images, book, 0, ""
+}
+
+// validImportJPEG requires JPEG magic bytes, a decodable header and a pixel
+// count within the limit; DecodeConfig does not decode the pixels.
+func validImportJPEG(data []byte) bool {
+	if http.DetectContentType(data) != "image/jpeg" {
+		return false
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || format != "jpeg" || cfg.Width <= 0 || cfg.Height <= 0 {
+		return false
+	}
+	return int64(cfg.Width)*int64(cfg.Height) <= importMaxPixels
+}
+
+func (a *App) handleRecipeImportUpload(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
+	images, book, status, msg := readImportForm(r)
+	if status != 0 {
+		httpx.Detail(w, status, msg)
+		return
+	}
+	if len(images) == 0 {
+		httpx.Detail(w, http.StatusBadRequest, "At least one image is required")
+		return
+	}
+	for _, img := range images {
+		if !validImportJPEG(img) {
+			httpx.Detail(w, http.StatusBadRequest, "Images must be JPEG, at most 40 megapixels")
+			return
+		}
+	}
+	id, err := a.RecipeImports.Enqueue(recipeimport.JobMeta{UserSub: user.Sub, Book: book}, images)
+	if err != nil {
+		log.Printf("recipe import: enqueue failed: %v", err)
+		httpx.Detail(w, http.StatusInternalServerError, "Could not queue import")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"id": id})
+}
+
+type recipeImportRow struct {
+	ID         string   `json:"id"`
+	State      string   `json:"state"`
+	Book       string   `json:"book"`
+	Error      string   `json:"error"`
+	CreatedAt  string   `json:"created_at"`
+	RecipeURLs []string `json:"recipe_urls"`
+}
+
+func (a *App) handleRecipeImportList(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
+	jobs, err := a.RecipeImports.List()
+	if err != nil {
+		log.Printf("recipe import: list failed: %v", err)
+		httpx.Detail(w, http.StatusInternalServerError, "Could not list imports")
+		return
+	}
+	rows := []recipeImportRow{}
+	for _, j := range jobs {
+		if j.Meta.UserSub != user.Sub {
+			continue
+		}
+		urls := []string{}
+		for _, slug := range j.Slugs {
+			urls = append(urls, mealie.RecipeURL(a.MealiePublicURL, slug))
+		}
+		rows = append(rows, recipeImportRow{
+			ID: j.ID, State: j.State, Book: j.Meta.Book, Error: j.Error,
+			CreatedAt: j.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"), RecipeURLs: urls,
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, rows)
+}
+
+func (a *App) handleRecipeImportRetry(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
+	id := r.PathValue("id")
+	jobs, err := a.RecipeImports.List()
+	if err != nil {
+		httpx.Detail(w, http.StatusInternalServerError, "Could not read imports")
+		return
+	}
+	owned := false
+	for _, j := range jobs {
+		if j.ID == id && j.Meta.UserSub == user.Sub {
+			owned = true
+			break
+		}
+	}
+	if !owned {
+		httpx.Detail(w, http.StatusNotFound, "Not Found")
+		return
+	}
+	switch err := a.RecipeImports.Requeue(id); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, recipeimport.ErrNotFound), errors.Is(err, recipeimport.ErrInvalidID):
+		httpx.Detail(w, http.StatusNotFound, "Not Found")
+	case errors.Is(err, recipeimport.ErrNotFailed):
+		httpx.Detail(w, http.StatusConflict, "Only failed imports can be retried")
+	default:
+		log.Printf("recipe import: retry %s failed: %v", id, err)
+		httpx.Detail(w, http.StatusInternalServerError, "Could not retry import")
+	}
+}

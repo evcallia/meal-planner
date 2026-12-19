@@ -1,0 +1,270 @@
+package app
+
+import (
+	"bytes"
+	"image"
+	"image/jpeg"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"mealplanner/internal/recipeimport"
+)
+
+func enableRecipeImport(t *testing.T, ta *testApp) recipeimport.Store {
+	t.Helper()
+	store := recipeimport.Store{Root: t.TempDir()}
+	ta.App.RecipeImports = &store
+	ta.App.MealiePublicURL = "https://recipes.example"
+	ta.h = ta.App.Handler()
+	return store
+}
+
+// toDone moves a queued job to done/, as the runner does when it finishes.
+func toDone(t *testing.T, store recipeimport.Store, id string) {
+	t.Helper()
+	if err := os.Rename(filepath.Join(store.Root, "queue", id), filepath.Join(store.Root, "done", id)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func jpegBytes(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, w, h)), nil); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+type filePart struct {
+	field string
+	data  []byte
+}
+
+func (ta *testApp) upload(t *testing.T, book string, parts ...filePart) *result {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	if book != "" {
+		_ = mw.WriteField("book", book)
+	}
+	for i, p := range parts {
+		fw, err := mw.CreateFormFile(p.field, "p"+string(rune('a'+i))+".jpg")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = fw.Write(p.data)
+	}
+	_ = mw.Close()
+	req := httptest.NewRequest("POST", "/api/recipe-imports", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.AddCookie(ta.Cookie)
+	rec := httptest.NewRecorder()
+	ta.h.ServeHTTP(rec, req)
+	return &result{Status: rec.Code, Body: rec.Body.Bytes(), Header: rec.Header()}
+}
+
+func images(t *testing.T, n int) []filePart {
+	img := jpegBytes(t, 8, 8)
+	out := make([]filePart, n)
+	for i := range out {
+		out[i] = filePart{"images", img}
+	}
+	return out
+}
+
+func TestUploadCreatesQueuedJob(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	resp := ta.upload(t, "  Salt Fat  ", images(t, 2)...)
+	if resp.Status != 202 {
+		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
+	}
+	id, _ := resp.Obj()["id"].(string)
+	if id == "" {
+		t.Fatalf("no id: %s", resp.Body)
+	}
+	jobs, err := store.List()
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("jobs = %+v err=%v", jobs, err)
+	}
+	j := jobs[0]
+	if j.ID != id || j.State != "queued" || j.Meta.UserSub != TestSub || j.Meta.Book != "Salt Fat" {
+		t.Errorf("job = %+v", j)
+	}
+}
+
+func TestUploadRejectsNoImages(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	if resp := ta.upload(t, "x"); resp.Status != 400 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestUploadRejectsNineImages(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	if resp := ta.upload(t, "", images(t, 9)...); resp.Status != 400 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+	if jobs, _ := store.List(); len(jobs) != 0 {
+		t.Errorf("jobs enqueued: %+v", jobs)
+	}
+}
+
+func TestUploadAcceptsEightImages(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	if resp := ta.upload(t, "", images(t, 8)...); resp.Status != 202 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestUploadRejectsNonJPEG(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 64))
+	if resp := ta.upload(t, "", filePart{"images", png}); resp.Status != 400 {
+		t.Errorf("png: status = %d: %s", resp.Status, resp.Body)
+	}
+	// JPEG magic but undecodable.
+	fake := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, []byte(strings.Repeat("x", 64))...)
+	if resp := ta.upload(t, "", filePart{"images", fake}); resp.Status != 400 {
+		t.Errorf("fake jpeg: status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestUploadRejectsHugePixelCount(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	big := jpegBytes(t, 7000, 6000) // 42 MP
+	if resp := ta.upload(t, "", filePart{"images", big}); resp.Status != 400 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestUploadRejectsOversize(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	data := append(jpegBytes(t, 8, 8), bytes.Repeat([]byte{0}, 11<<20)...)
+	if resp := ta.upload(t, "", filePart{"images", data}); resp.Status != 413 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestUploadRejectsLongBook(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	if resp := ta.upload(t, strings.Repeat("a", 101), images(t, 1)...); resp.Status != 400 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestListOnlyOwnJobs(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	img := [][]byte{jpegBytes(t, 8, 8)}
+	mine, _ := store.Enqueue(recipeimport.JobMeta{UserSub: TestSub, Book: "Mine"}, img)
+	if _, err := store.Enqueue(recipeimport.JobMeta{UserSub: "someone-else"}, img); err != nil {
+		t.Fatal(err)
+	}
+	resp := ta.GET("/api/recipe-imports")
+	if resp.Status != 200 {
+		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
+	}
+	list := resp.List()
+	if len(list) != 1 {
+		t.Fatalf("list = %s", resp.Body)
+	}
+	row := list[0].(map[string]any)
+	if row["id"] != mine || row["state"] != "queued" || row["book"] != "Mine" {
+		t.Errorf("row = %+v", row)
+	}
+	if urls, ok := row["recipe_urls"].([]any); !ok || len(urls) != 0 {
+		t.Errorf("recipe_urls = %+v", row["recipe_urls"])
+	}
+	if _, ok := row["created_at"].(string); !ok {
+		t.Errorf("created_at = %+v", row["created_at"])
+	}
+}
+
+func TestListEmptyIsArray(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	if resp := ta.GET("/api/recipe-imports"); strings.TrimSpace(string(resp.Body)) != "[]" {
+		t.Errorf("body = %s", resp.Body)
+	}
+}
+
+func TestListDoneJobHasRecipeURLs(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	id, _ := store.Enqueue(recipeimport.JobMeta{UserSub: TestSub}, [][]byte{jpegBytes(t, 8, 8)})
+	toDone(t, store, id)
+	if err := store.Archive(id, []string{"pasta"}); err != nil {
+		t.Fatal(err)
+	}
+	row := ta.GET("/api/recipe-imports").List()[0].(map[string]any)
+	urls, _ := row["recipe_urls"].([]any)
+	if row["state"] != "done" || len(urls) != 1 || urls[0] != "https://recipes.example/g/home/r/pasta" {
+		t.Errorf("row = %+v", row)
+	}
+}
+
+func TestRetryOnlyFailed(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	img := [][]byte{jpegBytes(t, 8, 8)}
+	queued, _ := store.Enqueue(recipeimport.JobMeta{UserSub: TestSub}, img)
+	if resp := ta.POST("/api/recipe-imports/"+queued+"/retry", nil); resp.Status != 409 {
+		t.Errorf("queued retry = %d: %s", resp.Status, resp.Body)
+	}
+	if resp := ta.POST("/api/recipe-imports/nope/retry", nil); resp.Status != 404 {
+		t.Errorf("missing retry = %d", resp.Status)
+	}
+	failed, _ := store.Enqueue(recipeimport.JobMeta{UserSub: TestSub}, img)
+	toDone(t, store, failed)
+	if err := store.Fail(failed, "boom"); err != nil {
+		t.Fatal(err)
+	}
+	if resp := ta.POST("/api/recipe-imports/"+failed+"/retry", nil); resp.Status != 204 {
+		t.Errorf("failed retry = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestRetryOtherUsersJobIs404(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	id, _ := store.Enqueue(recipeimport.JobMeta{UserSub: "someone-else"}, [][]byte{jpegBytes(t, 8, 8)})
+	toDone(t, store, id)
+	if err := store.Fail(id, "boom"); err != nil {
+		t.Fatal(err)
+	}
+	if resp := ta.POST("/api/recipe-imports/"+id+"/retry", nil); resp.Status != 404 {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestRecipeImportRequiresAuth(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	if resp := ta.Anon("GET", "/api/recipe-imports", nil); resp.Status != 401 {
+		t.Errorf("status = %d", resp.Status)
+	}
+}
+
+func TestRoutesAbsentWhenDisabled(t *testing.T) {
+	ta := newTestApp(t)
+	for _, c := range [][2]string{{"GET", "/api/recipe-imports"}, {"POST", "/api/recipe-imports"}, {"POST", "/api/recipe-imports/x/retry"}} {
+		resp := ta.do(c[0], c[1], nil, ta.Cookie)
+		if resp.Status != http.StatusNotFound || !strings.Contains(string(resp.Body), "Not Found") {
+			t.Errorf("%v: status = %d body = %s", c, resp.Status, resp.Body)
+		}
+	}
+}
