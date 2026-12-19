@@ -6,9 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -32,16 +31,19 @@ const (
 	maxTextSize  = 64 << 10
 	maxJSONSize  = 8 << 20
 	maxImageSize = 32 << 20
+	maxMsgSize   = 4 << 10
 )
 
 var (
 	allDirs   = []string{dirTmp, dirQueue, dirWork, dirDone, dirArchive}
-	idPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
+	idPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}(-[0-9]+)?$`)
 )
 
 // Store is the meal-planner side of the job-directory contract. Job dirs are
-// also written by the host runner, so every read treats them as untrusted:
-// symlinks are skipped and only regular files are read.
+// also written by the host runner, so all access goes through an os.Root on
+// Root (no path escapes) and only regular files are read or replaced.
+// The runner appends "-<n>" to an id when done/<id> already exists; that
+// suffix is accepted everywhere.
 type Store struct{ Root string }
 
 type JobMeta struct{ UserSub, Book string }
@@ -71,36 +73,53 @@ func newID() (string, error) {
 	return time.Now().UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(b[:]), nil
 }
 
-func (s Store) path(parts ...string) string {
-	return filepath.Join(append([]string{s.Root}, parts...)...)
-}
+func (s Store) open() (*os.Root, error) { return os.OpenRoot(s.Root) }
 
-// readRegular reads a file only if it is a regular file (not a symlink).
-func readRegular(path string, max int64) ([]byte, error) {
-	fi, err := os.Lstat(path)
-	if err != nil {
+func rel(parts ...string) string { return path.Join(parts...) }
+
+// readRegular reads a regular file; the check is made on the opened handle.
+func readRegular(r *os.Root, name string, max int64) ([]byte, error) {
+	if fi, err := r.Lstat(name); err != nil {
 		return nil, err
+	} else if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("recipeimport: %s is not a regular file", path.Base(name))
 	}
-	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("recipeimport: %s is not a regular file", filepath.Base(path))
-	}
-	if fi.Size() > max {
-		return nil, fmt.Errorf("recipeimport: %s too large", filepath.Base(path))
-	}
-	f, err := os.Open(path)
+	f, err := r.Open(name)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(io.LimitReader(f, max))
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("recipeimport: %s is not a regular file", path.Base(name))
+	}
+	if fi.Size() > max {
+		return nil, fmt.Errorf("recipeimport: %s too large", path.Base(name))
+	}
+	b := make([]byte, 0, fi.Size())
+	buf := make([]byte, 32<<10)
+	for int64(len(b)) <= max {
+		n, err := f.Read(buf)
+		b = append(b, buf[:n]...)
+		if err != nil {
+			break
+		}
+	}
+	if int64(len(b)) > max {
+		return nil, fmt.Errorf("recipeimport: %s too large", path.Base(name))
+	}
+	return b, nil
 }
 
 // writeFile replaces any existing entry (including a symlink) with a new file.
-func writeFile(path string, data []byte) error {
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+func writeFile(r *os.Root, name string, data []byte) error {
+	if err := r.Remove(name); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	f, err := r.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
 	if err != nil {
 		return err
 	}
@@ -111,16 +130,23 @@ func writeFile(path string, data []byte) error {
 	return f.Close()
 }
 
-func readText(dir, name string) (string, bool) {
-	b, err := readRegular(filepath.Join(dir, name), maxTextSize)
+func truncMsg(msg string) []byte {
+	if len(msg) > maxMsgSize {
+		msg = msg[:maxMsgSize]
+	}
+	return []byte(msg)
+}
+
+func readText(r *os.Root, dir, name string) (string, bool) {
+	b, err := readRegular(r, rel(dir, name), maxTextSize)
 	if err != nil {
 		return "", false
 	}
 	return strings.TrimSpace(string(b)), true
 }
 
-func isRealDir(path string) bool {
-	fi, err := os.Lstat(path)
+func isRealDir(r *os.Root, name string) bool {
+	fi, err := r.Lstat(name)
 	return err == nil && fi.IsDir()
 }
 
@@ -131,8 +157,16 @@ func (s Store) Enqueue(meta JobMeta, images [][]byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := os.MkdirAll(s.Root, 0o750); err != nil {
+		return "", err
+	}
+	r, err := s.open()
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
 	for _, d := range allDirs {
-		if err := os.MkdirAll(s.path(d), 0o750); err != nil {
+		if err := r.MkdirAll(d, 0o750); err != nil {
 			return "", err
 		}
 	}
@@ -140,12 +174,12 @@ func (s Store) Enqueue(meta JobMeta, images [][]byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tmp := s.path(dirTmp, id)
-	if err := os.Mkdir(tmp, 0o750); err != nil {
+	tmp := rel(dirTmp, id)
+	if err := r.Mkdir(tmp, 0o750); err != nil {
 		return "", err
 	}
 	fail := func(err error) (string, error) {
-		os.RemoveAll(tmp)
+		r.RemoveAll(tmp)
 		return "", err
 	}
 	jf, err := json.Marshal(jobFile{
@@ -163,28 +197,28 @@ func (s Store) Enqueue(meta JobMeta, images [][]byte) (string, error) {
 		files[strconv.Itoa(i+1)+".jpg"] = img
 	}
 	for name, data := range files {
-		if err := writeFile(filepath.Join(tmp, name), data); err != nil {
+		if err := writeFile(r, rel(tmp, name), data); err != nil {
 			return fail(err)
 		}
 	}
-	if err := os.Rename(tmp, s.path(dirQueue, id)); err != nil {
+	if err := r.Rename(tmp, rel(dirQueue, id)); err != nil {
 		return fail(err)
 	}
 	return id, nil
 }
 
-func (s Store) load(state, id string) Job {
-	dir := s.path(state, id)
+func load(r *os.Root, state, id string) Job {
+	dir := rel(state, id)
 	j := Job{ID: id}
 	var jf jobFile
-	if b, err := readRegular(filepath.Join(dir, "job.json"), maxJSONSize); err == nil && json.Unmarshal(b, &jf) == nil {
+	if b, err := readRegular(r, rel(dir, "job.json"), maxJSONSize); err == nil && json.Unmarshal(b, &jf) == nil {
 		j.Meta = JobMeta{UserSub: jf.UserSub, Book: jf.Book}
 		if t, err := time.Parse(time.RFC3339, jf.CreatedAt); err == nil {
 			j.CreatedAt = t
 		}
 	}
 	if j.CreatedAt.IsZero() {
-		if fi, err := os.Lstat(dir); err == nil {
+		if fi, err := r.Lstat(dir); err == nil {
 			j.CreatedAt = fi.ModTime().UTC()
 		}
 	}
@@ -195,7 +229,7 @@ func (s Store) load(state, id string) Job {
 		j.State = "reading"
 	case dirArchive:
 		j.State = "done"
-		if b, err := readRegular(filepath.Join(dir, "mealie.json"), maxJSONSize); err == nil {
+		if b, err := readRegular(r, rel(dir, "mealie.json"), maxJSONSize); err == nil {
 			var m struct {
 				Slugs []string `json:"slugs"`
 			}
@@ -205,31 +239,50 @@ func (s Store) load(state, id string) Job {
 		}
 	case dirDone:
 		j.State = "creating"
-		if msg, ok := readText(dir, "failed.txt"); ok {
+		if msg, ok := readText(r, dir, "failed.txt"); ok {
 			j.State, j.Error = "failed", msg
-		} else if msg, ok := readText(dir, "error.txt"); ok {
+		} else if msg, ok := readText(r, dir, "error.txt"); ok {
 			j.State, j.Error = "failed", msg
 		}
 	}
 	return j
 }
 
+// list scans the given states in order; a job seen in a later state replaces
+// one seen earlier, so a job that moved mid-scan appears once.
 func (s Store) list(states ...string) ([]Job, error) {
-	var jobs []Job
+	r, err := s.open()
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	byID := map[string]Job{}
 	for _, state := range states {
-		entries, err := os.ReadDir(s.path(state))
+		f, err := r.Open(state)
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		for _, e := range entries {
-			if !idPattern.MatchString(e.Name()) || !isRealDir(s.path(state, e.Name())) {
+		names, err := f.Readdirnames(-1)
+		f.Close()
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range names {
+			if !idPattern.MatchString(name) || !isRealDir(r, rel(state, name)) {
 				continue
 			}
-			jobs = append(jobs, s.load(state, e.Name()))
+			byID[name] = load(r, state, name)
 		}
+	}
+	jobs := make([]Job, 0, len(byID))
+	for _, j := range byID {
+		jobs = append(jobs, j)
 	}
 	sort.Slice(jobs, func(i, j int) bool { return jobs[i].ID > jobs[j].ID })
 	return jobs, nil
@@ -247,61 +300,99 @@ func (s Store) Done() ([]Job, error) {
 	}
 	var out []Job
 	for _, j := range all {
-		if _, ok := readText(s.path(dirDone, j.ID), "failed.txt"); !ok {
+		if j.State != "failed" || !s.hasFailedTxt(j.ID) {
 			out = append(out, j)
 		}
 	}
 	return out, nil
 }
 
+func (s Store) hasFailedTxt(id string) bool {
+	r, err := s.open()
+	if err != nil {
+		return false
+	}
+	defer r.Close()
+	_, ok := readText(r, rel(dirDone, id), "failed.txt")
+	return ok
+}
+
 // locate returns the state dir holding id.
-func (s Store) locate(id string) (string, error) {
+func locate(r *os.Root, id string) (string, error) {
 	if !idPattern.MatchString(id) {
 		return "", ErrInvalidID
 	}
 	for _, d := range allDirs {
-		if isRealDir(s.path(d, id)) {
+		if isRealDir(r, rel(d, id)) {
 			return d, nil
 		}
 	}
 	return "", ErrNotFound
 }
 
-// inDone returns the done/<id> path, or ErrNotFound if the job is elsewhere.
-func (s Store) inDone(id string) (string, error) {
+// openDone opens the store and checks id is a done/ job.
+func (s Store) openDone(id string) (*os.Root, error) {
 	if !idPattern.MatchString(id) {
-		return "", ErrInvalidID
+		return nil, ErrInvalidID
 	}
-	p := s.path(dirDone, id)
-	if !isRealDir(p) {
-		return "", ErrNotFound
+	r, err := s.open()
+	if os.IsNotExist(err) {
+		return nil, ErrNotFound
 	}
-	return p, nil
+	if err != nil {
+		return nil, err
+	}
+	if !isRealDir(r, rel(dirDone, id)) {
+		r.Close()
+		return nil, ErrNotFound
+	}
+	return r, nil
+}
+
+func (s Store) openLocated(id string) (*os.Root, string, error) {
+	if !idPattern.MatchString(id) {
+		return nil, "", ErrInvalidID
+	}
+	r, err := s.open()
+	if os.IsNotExist(err) {
+		return nil, "", ErrNotFound
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	state, err := locate(r, id)
+	if err != nil {
+		r.Close()
+		return nil, "", err
+	}
+	return r, state, nil
 }
 
 func (s Store) ReadResult(id string) (ExtractResult, error) {
-	var r ExtractResult
-	state, err := s.locate(id)
+	var res ExtractResult
+	r, state, err := s.openLocated(id)
 	if err != nil {
-		return r, err
+		return res, err
 	}
-	b, err := readRegular(s.path(state, id, "result.json"), maxJSONSize)
+	defer r.Close()
+	b, err := readRegular(r, rel(state, id, "result.json"), maxJSONSize)
 	if err != nil {
-		return r, err
+		return res, err
 	}
-	err = json.Unmarshal(b, &r)
-	return r, err
+	err = json.Unmarshal(b, &res)
+	return res, err
 }
 
 // Images returns 1.jpg, 2.jpg, ... up to the first gap.
 func (s Store) Images(id string) ([][]byte, error) {
-	state, err := s.locate(id)
+	r, state, err := s.openLocated(id)
 	if err != nil {
 		return nil, err
 	}
+	defer r.Close()
 	var out [][]byte
 	for i := 1; ; i++ {
-		b, err := readRegular(s.path(state, id, strconv.Itoa(i)+".jpg"), maxImageSize)
+		b, err := readRegular(r, rel(state, id, strconv.Itoa(i)+".jpg"), maxImageSize)
 		if os.IsNotExist(err) {
 			break
 		}
@@ -316,42 +407,47 @@ func (s Store) Images(id string) ([][]byte, error) {
 	return out, nil
 }
 
-// MarkMealieError records the latest Mealie failure and returns how many have
-// been recorded for the job.
+// MarkMealieError records the latest Mealie failure (truncated to 4 KiB) and
+// returns how many have been recorded for the job.
 func (s Store) MarkMealieError(id, msg string) (int, error) {
-	dir, err := s.inDone(id)
+	r, err := s.openDone(id)
 	if err != nil {
 		return 0, err
 	}
+	defer r.Close()
+	dir := rel(dirDone, id)
 	tries := 0
-	if t, ok := readText(dir, "mealie_tries"); ok {
+	if t, ok := readText(r, dir, "mealie_tries"); ok {
 		tries, _ = strconv.Atoi(t)
 	}
 	tries++
-	if err := writeFile(filepath.Join(dir, "mealie_tries"), []byte(strconv.Itoa(tries))); err != nil {
+	if err := writeFile(r, rel(dir, "mealie_tries"), []byte(strconv.Itoa(tries))); err != nil {
 		return 0, err
 	}
-	if err := writeFile(filepath.Join(dir, "mealie_error.txt"), []byte(msg)); err != nil {
+	if err := writeFile(r, rel(dir, "mealie_error.txt"), truncMsg(msg)); err != nil {
 		return 0, err
 	}
 	return tries, nil
 }
 
-// Fail marks a done/ job failed; the reason is shown to the user.
+// Fail marks a done/ job failed; the reason (truncated to 4 KiB) is shown to
+// the user.
 func (s Store) Fail(id, msg string) error {
-	dir, err := s.inDone(id)
+	r, err := s.openDone(id)
 	if err != nil {
 		return err
 	}
-	return writeFile(filepath.Join(dir, "failed.txt"), []byte(msg))
+	defer r.Close()
+	return writeFile(r, rel(dirDone, id, "failed.txt"), truncMsg(msg))
 }
 
 // Archive records the created slugs and moves the job from done/ to archive/.
 func (s Store) Archive(id string, slugs []string) error {
-	dir, err := s.inDone(id)
+	r, err := s.openDone(id)
 	if err != nil {
 		return err
 	}
+	defer r.Close()
 	if slugs == nil {
 		slugs = []string{}
 	}
@@ -359,49 +455,64 @@ func (s Store) Archive(id string, slugs []string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(dir, "mealie.json"), b); err != nil {
+	if err := writeFile(r, rel(dirDone, id, "mealie.json"), b); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.path(dirArchive), 0o750); err != nil {
+	if err := r.MkdirAll(dirArchive, 0o750); err != nil {
 		return err
 	}
-	return os.Rename(dir, s.path(dirArchive, id))
+	return r.Rename(rel(dirDone, id), rel(dirArchive, id))
 }
 
 // Requeue moves a failed done/ job back to queue/ with all run state removed.
+// It leaves done/ first (via tmp/, which neither the runner nor Done() reads)
+// so no reader sees a half-reset job; a failure after that leaves it in tmp/.
 func (s Store) Requeue(id string) error {
-	state, err := s.locate(id)
+	r, state, err := s.openLocated(id)
 	if err != nil {
 		return err
 	}
-	if state != dirDone {
+	defer r.Close()
+	if state != dirDone && !isRealDir(r, rel(dirDone, id)) {
 		return ErrNotFailed
 	}
-	dir := s.path(dirDone, id)
-	_, hasFailed := readText(dir, "failed.txt")
-	_, hasErr := readText(dir, "error.txt")
+	dir := rel(dirDone, id)
+	_, hasFailed := readText(r, dir, "failed.txt")
+	_, hasErr := readText(r, dir, "error.txt")
 	if !hasFailed && !hasErr {
 		return ErrNotFailed
 	}
+	tmp := rel(dirTmp, id)
+	if err := r.MkdirAll(dirTmp, 0o750); err != nil {
+		return err
+	}
+	if err := r.Rename(dir, tmp); err != nil {
+		return err
+	}
 	for _, f := range []string{"error.txt", "failed.txt", "mealie_error.txt", "mealie_tries", ".attempts", "result.json", "notified"} {
-		if err := os.Remove(filepath.Join(dir, f)); err != nil && !os.IsNotExist(err) {
+		if err := r.Remove(rel(tmp, f)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
-	return os.Rename(dir, s.path(dirQueue, id))
+	return r.Rename(tmp, rel(dirQueue, id))
 }
 
 // Prune deletes archive/ jobs created more than olderThan ago.
 func (s Store) Prune(olderThan time.Duration) error {
 	jobs, err := s.list(dirArchive)
+	if err != nil || len(jobs) == 0 {
+		return err
+	}
+	r, err := s.open()
 	if err != nil {
 		return err
 	}
+	defer r.Close()
 	cutoff := time.Now().Add(-olderThan)
 	var errs []error
 	for _, j := range jobs {
 		if j.CreatedAt.Before(cutoff) {
-			if err := os.RemoveAll(s.path(dirArchive, j.ID)); err != nil {
+			if err := r.RemoveAll(rel(dirArchive, j.ID)); err != nil {
 				errs = append(errs, err)
 			}
 		}

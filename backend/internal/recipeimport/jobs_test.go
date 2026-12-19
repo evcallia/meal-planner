@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -342,5 +343,81 @@ func TestSymlinksSkipped(t *testing.T) {
 	jobs, _ = s.List()
 	if len(jobs) != 1 {
 		t.Errorf("symlinked dir listed: %+v", jobs)
+	}
+}
+
+func TestRequeueLeavesDoneFirst(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	write(t, s, "done", id, "error.txt", "boom")
+	// A non-empty queue/<id> makes the final rename fail.
+	if err := os.MkdirAll(filepath.Join(s.Root, "queue", id, "blocker"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(s.Root, "queue", id, "blocker", "x"), []byte("x"), 0o640)
+	if err := s.Requeue(id); err == nil {
+		t.Fatal("want rename failure")
+	}
+	if _, err := os.Lstat(filepath.Join(s.Root, "done", id)); err == nil {
+		t.Error("still in done/")
+	}
+	if !exists(s, "tmp", id, "job.json") || exists(s, "tmp", id, "error.txt") {
+		t.Error("expected cleaned job in tmp/")
+	}
+}
+
+func TestSuffixedIDs(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	sfx := id + "-2"
+	move(t, s, id, "queue", "done")
+	if err := os.Rename(filepath.Join(s.Root, "done", id), filepath.Join(s.Root, "done", sfx)); err != nil {
+		t.Fatal(err)
+	}
+	write(t, s, "done", sfx, "result.json", `{"contains_recipe":true}`)
+	done, err := s.Done()
+	if err != nil || len(done) != 1 || done[0].ID != sfx {
+		t.Fatalf("%+v %v", done, err)
+	}
+	if r, err := s.ReadResult(sfx); err != nil || !r.ContainsRecipe {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if err := s.Archive(sfx, []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prune(-time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(s.Root, "archive", sfx)); err == nil {
+		t.Error("suffixed archive not pruned")
+	}
+}
+
+func TestListDedupesKeepingLaterStage(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	dst := filepath.Join(s.Root, "work", id)
+	if err := os.Mkdir(dst, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dst, "job.json"), []byte(`{}`), 0o640)
+	jobs, err := s.List()
+	if err != nil || len(jobs) != 1 || jobs[0].State != "reading" {
+		t.Fatalf("%+v %v", jobs, err)
+	}
+}
+
+func TestMessagesTruncated(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	long := strings.Repeat("x", 100<<10)
+	if err := s.Fail(id, long); err != nil {
+		t.Fatal(err)
+	}
+	jobs, _ := s.List()
+	if len(jobs) != 1 || jobs[0].State != "failed" || len(jobs[0].Error) != 4<<10 {
+		t.Fatalf("state/len wrong: %q %d", jobs[0].State, len(jobs[0].Error))
 	}
 }
