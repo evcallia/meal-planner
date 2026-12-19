@@ -19,6 +19,7 @@ vi.mock('../../api/client', async (importOriginal) => {
 });
 vi.mock('../../lib/resizeImage', () => ({
   resizeToJpeg: (f: File) => mockResize(f),
+  thumbnailDataUrl: async (f: File) => `data:t-${f.name}`,
 }));
 
 import { ApiError } from '../../api/client';
@@ -34,15 +35,10 @@ function pick(list: File[]) {
   fireEvent.change(input, { target: { files: list } });
 }
 
-let urlCounter = 0;
-const revoke = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(localStorage.getItem).mockReturnValue(null);
-  urlCounter = 0;
-  URL.createObjectURL = vi.fn(() => `blob:t${urlCounter++}`);
-  URL.revokeObjectURL = revoke;
   mockList.mockResolvedValue([]);
   mockResize.mockImplementation(async (f: File) => new Blob([f.name], { type: 'image/jpeg' }));
   mockUpload.mockResolvedValue({ id: 'new' });
@@ -57,12 +53,12 @@ describe('RecipeImportView picking', () => {
     render(<RecipeImportView />);
     await waitFor(() => expect(mockList).toHaveBeenCalled());
     pick(files('a', 'b', 'c'));
+    await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(3));
     let thumbs = screen.getAllByRole('img');
-    expect(thumbs.map(t => t.getAttribute('src'))).toEqual(['blob:t0', 'blob:t1', 'blob:t2']);
+    expect(thumbs.map(t => t.getAttribute('src'))).toEqual(['data:t-a', 'data:t-b', 'data:t-c']);
     fireEvent.click(screen.getByRole('button', { name: 'Remove page 2' }));
     thumbs = screen.getAllByRole('img');
-    expect(thumbs.map(t => t.getAttribute('src'))).toEqual(['blob:t0', 'blob:t2']);
-    expect(revoke).toHaveBeenCalledWith('blob:t1');
+    expect(thumbs.map(t => t.getAttribute('src'))).toEqual(['data:t-a', 'data:t-c']);
   });
 
   it('disables Submit with no pages and caps at 8 with a hint', async () => {
@@ -70,18 +66,17 @@ describe('RecipeImportView picking', () => {
     await waitFor(() => expect(mockList).toHaveBeenCalled());
     expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
     pick(files(...'abcdefghij'.split('')));
-    expect(screen.getAllByRole('img')).toHaveLength(8);
+    await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(8));
     expect(screen.getByText(/maximum of 8 pages/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
   });
 
-  it('revokes thumbnail URLs on unmount', async () => {
-    const { unmount } = render(<RecipeImportView />);
+  it('shows a placeholder until the preview is ready', async () => {
+    render(<RecipeImportView />);
     await waitFor(() => expect(mockList).toHaveBeenCalled());
-    pick(files('a', 'b'));
-    unmount();
-    expect(revoke).toHaveBeenCalledWith('blob:t0');
-    expect(revoke).toHaveBeenCalledWith('blob:t1');
+    pick(files('a'));
+    expect(screen.getByText('Page 1')).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: 'Page 1' })).toHaveAttribute('src', 'data:t-a');
   });
 });
 

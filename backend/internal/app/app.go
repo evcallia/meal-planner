@@ -298,7 +298,7 @@ func (a *App) securityHeaders(next http.Handler) http.Handler {
 				"default-src 'self'; "+
 					"script-src 'self'; "+
 					"style-src 'self' 'unsafe-inline'; "+
-					"img-src 'self' data: blob:; "+
+					"img-src 'self' data:; "+
 					"font-src 'self'; "+
 					"connect-src 'self'; "+
 					"frame-ancestors 'none'; "+

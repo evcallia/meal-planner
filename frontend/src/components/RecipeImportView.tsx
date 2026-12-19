@@ -7,7 +7,7 @@ import {
   type RecipeImportJob,
   type RecipeImportState,
 } from '../api/client';
-import { resizeToJpeg } from '../lib/resizeImage';
+import { resizeToJpeg, thumbnailDataUrl } from '../lib/resizeImage';
 
 const MAX_PAGES = 8;
 const POLL_MS = 3000;
@@ -24,7 +24,7 @@ const STATE_LABELS: Record<Exclude<RecipeImportState, 'failed'>, string> = {
 interface Page {
   id: number;
   file: File;
-  url: string;
+  url: string | null;
 }
 
 function readSavedBook(): string {
@@ -43,8 +43,6 @@ export function RecipeImportView() {
   const [jobs, setJobs] = useState<RecipeImportJob[]>([]);
   const [disabled, setDisabled] = useState(false);
   const nextId = useRef(0);
-  const pagesRef = useRef<Page[]>([]);
-  pagesRef.current = pages;
   const mounted = useRef(true);
   const polling = useRef(false);
   const submittingRef = useRef(false);
@@ -67,7 +65,6 @@ export function RecipeImportView() {
     refresh();
     return () => {
       mounted.current = false;
-      pagesRef.current.forEach(p => URL.revokeObjectURL(p.url));
     };
   }, [refresh]);
 
@@ -90,20 +87,20 @@ export function RecipeImportView() {
     const picked = Array.from(e.target.files ?? []);
     e.target.value = '';
     if (picked.length === 0) return;
-    setPages(prev => {
-      const room = MAX_PAGES - prev.length;
-      const added = picked.slice(0, Math.max(0, room)).map(file => ({
-        id: nextId.current++,
-        file,
-        url: URL.createObjectURL(file),
-      }));
-      return [...prev, ...added];
-    });
+    const added: Page[] = picked
+      .slice(0, Math.max(0, MAX_PAGES - pages.length))
+      .map(file => ({ id: nextId.current++, file, url: null }));
+    setPages(prev => [...prev, ...added].slice(0, MAX_PAGES));
+    for (const page of added) {
+      thumbnailDataUrl(page.file)
+        .then(url => {
+          if (mounted.current) setPages(prev => prev.map(p => (p.id === page.id ? { ...p, url } : p)));
+        })
+        .catch(() => { /* preview only; the upload decodes the file again */ });
+    }
   };
 
   const removePage = (id: number) => {
-    const page = pages.find(p => p.id === id);
-    if (page) URL.revokeObjectURL(page.url);
     setPages(prev => prev.filter(p => p.id !== id));
   };
 
@@ -123,7 +120,6 @@ export function RecipeImportView() {
       }
       await uploadRecipeImport(blobs, trimmedBook);
       if (!mounted.current) return;
-      pages.forEach(p => URL.revokeObjectURL(p.url));
       setPages([]);
       refresh();
     } catch (e) {
@@ -203,11 +199,17 @@ export function RecipeImportView() {
           <ul className="grid grid-cols-4 gap-2">
             {pages.map((page, i) => (
               <li key={page.id} className="relative">
-                <img
-                  src={page.url}
-                  alt={`Page ${i + 1}`}
-                  className="w-full aspect-[3/4] object-cover rounded-md"
-                />
+                {page.url ? (
+                  <img
+                    src={page.url}
+                    alt={`Page ${i + 1}`}
+                    className="w-full aspect-[3/4] object-cover rounded-md"
+                  />
+                ) : (
+                  <div className="w-full aspect-[3/4] rounded-md bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-xs text-gray-500 dark:text-gray-400">
+                    Page {i + 1}
+                  </div>
+                )}
                 <button
                   type="button"
                   aria-label={`Remove page ${i + 1}`}
