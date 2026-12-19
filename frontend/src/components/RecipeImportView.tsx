@@ -168,7 +168,7 @@ export function RecipeImportView() {
     <div className="space-y-6 py-4">
       <section className="rounded-lg bg-white dark:bg-gray-800 shadow p-4 space-y-3">
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="recipe-import-book">
-          Book
+          Cookbook name
         </label>
         <input
           id="recipe-import-book"
@@ -176,9 +176,10 @@ export function RecipeImportView() {
           maxLength={100}
           value={book}
           onChange={e => setBook(e.target.value)}
-          placeholder="Optional"
+          placeholder="Optional, e.g. Salt Fat Acid Heat"
           className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-base text-gray-900 dark:text-gray-100"
         />
+        <p className="text-xs text-gray-500 dark:text-gray-400">Saved as the recipe source, with the page number.</p>
 
         <label className="block">
           <span className="sr-only">Choose photos</span>
@@ -188,8 +189,14 @@ export function RecipeImportView() {
             multiple
             onChange={handlePick}
             disabled={submitting || pages.length >= MAX_PAGES}
-            className="block w-full text-sm text-gray-700 dark:text-gray-300"
+            className="peer sr-only"
           />
+          <span
+            aria-hidden="true"
+            className="flex w-full cursor-pointer items-center justify-center rounded-md border-2 border-dashed border-gray-300 dark:border-gray-600 px-4 py-6 text-sm font-medium text-gray-700 dark:text-gray-300 peer-disabled:cursor-not-allowed peer-disabled:opacity-50 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500"
+          >
+            {pages.length === 0 ? 'Take or choose photos' : 'Add more pages'}
+          </span>
         </label>
 
         {pages.length > 0 && (

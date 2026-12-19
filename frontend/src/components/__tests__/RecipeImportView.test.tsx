@@ -91,7 +91,7 @@ describe('RecipeImportView submit', () => {
     await waitFor(() => expect(mockList).toHaveBeenCalled());
     pick(files('a', 'b', 'c'));
     fireEvent.click(screen.getByRole('button', { name: 'Remove page 2' }));
-    fireEvent.change(screen.getByLabelText('Book'), { target: { value: 'Salt Fat Acid Heat' } });
+    fireEvent.change(screen.getByLabelText('Cookbook name'), { target: { value: 'Salt Fat Acid Heat' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await waitFor(() => expect(mockUpload).toHaveBeenCalled());
     const [blobs, book] = mockUpload.mock.calls[0];
@@ -123,8 +123,8 @@ describe('RecipeImportView submit', () => {
     vi.mocked(localStorage.getItem).mockImplementation((k: string) => (k === 'recipeImport.book' ? 'Old Book' : null));
     render(<RecipeImportView />);
     await waitFor(() => expect(mockList).toHaveBeenCalled());
-    expect(screen.getByLabelText('Book')).toHaveValue('Old Book');
-    expect(screen.getByLabelText('Book')).toHaveAttribute('maxLength', '100');
+    expect(screen.getByLabelText('Cookbook name')).toHaveValue('Old Book');
+    expect(screen.getByLabelText('Cookbook name')).toHaveAttribute('maxLength', '100');
   });
 
   it('shows the server error detail and keeps the pages', async () => {
