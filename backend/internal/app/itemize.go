@@ -117,7 +117,7 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 	httpx.WriteJSON(w, http.StatusOK, J{"sections": result, "marked": marked})
 }
 
-// itemizeDetail phrases the notification, e.g. "added 3 items, updated 2 from recipes".
+// itemizeDetail phrases the notification, e.g. "added 3 items, updated 2 items from recipes".
 func itemizeDetail(added, bumped int) string {
 	var parts []string
 	if added > 0 {
