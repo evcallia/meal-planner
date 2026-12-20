@@ -71,7 +71,8 @@ func (p *Processor) delay(tries int) time.Duration {
 	return d[tries-1]
 }
 
-// Run ticks every Interval and prunes old archives daily, until ctx ends.
+// Run ticks every Interval and prunes old archived and failed jobs daily,
+// until ctx ends.
 func (p *Processor) Run(ctx context.Context) {
 	interval := p.Interval
 	if interval <= 0 {
@@ -201,10 +202,8 @@ func (p *Processor) createAll(ctx context.Context, j recipeimport.Job, res recip
 		if err := p.Mealie.UpdateRecipe(ctx, slug, mr); err != nil {
 			return nil, err
 		}
-		for n, img := range images {
-			if err := p.Mealie.UploadAsset(ctx, slug, "page-"+strconv.Itoa(n+1), img); err != nil {
-				return nil, err
-			}
+		if err := p.uploadPages(ctx, slug, images); err != nil {
+			return nil, err
 		}
 		if err := p.setDishImage(ctx, slug, rr, images); err != nil {
 			return nil, err
@@ -215,6 +214,29 @@ func (p *Processor) createAll(ctx context.Context, j recipeimport.Job, res recip
 		slugs[i] = c.Slug
 	}
 	return slugs, nil
+}
+
+// uploadPages attaches each page photo once; Mealie appends a duplicate
+// asset when the same name is uploaded again, so existing names are skipped.
+func (p *Processor) uploadPages(ctx context.Context, slug string, images [][]byte) error {
+	names, err := p.Mealie.AssetNames(ctx, slug)
+	if err != nil {
+		return err
+	}
+	have := make(map[string]bool, len(names))
+	for _, n := range names {
+		have[n] = true
+	}
+	for n, img := range images {
+		name := "page-" + strconv.Itoa(n+1)
+		if have[name] {
+			continue
+		}
+		if err := p.Mealie.UploadAsset(ctx, slug, name, img); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // toMealie maps a recipe, naming an untitled one from its book and page.

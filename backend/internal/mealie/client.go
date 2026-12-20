@@ -33,12 +33,17 @@ type Mealie interface {
 	EnsureTag(ctx context.Context, name string) (Organizer, error)
 	EnsureCategory(ctx context.Context, name string) (Organizer, error)
 	UploadAsset(ctx context.Context, slug, name string, jpg []byte) error
+	AssetNames(ctx context.Context, slug string) ([]string, error)
 	SetImage(ctx context.Context, slug string, jpg []byte) error
 }
 
 var _ Mealie = (*Client)(nil)
 
-const wakeTimeout = 60 * time.Second
+const (
+	wakeTimeout     = 60 * time.Second
+	requestTimeout  = 60 * time.Second // whole request, upload included
+	maxResponseSize = 16 << 20
+)
 
 type Client struct {
 	base, token, sablier string
@@ -47,7 +52,7 @@ type Client struct {
 
 func New(baseURL, token, sablierURL string, hc *http.Client) *Client {
 	if hc == nil {
-		hc = http.DefaultClient
+		hc = &http.Client{Timeout: requestTimeout}
 	}
 	return &Client{
 		base:    strings.TrimRight(baseURL, "/"),
@@ -110,9 +115,12 @@ func (c *Client) do(ctx context.Context, method, path, query, contentType string
 		return fmt.Errorf("mealie %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize+1))
 	if err != nil {
 		return fmt.Errorf("mealie %s %s: read body: %w", method, path, err)
+	}
+	if len(data) > maxResponseSize {
+		return fmt.Errorf("mealie %s %s: response too large", method, path)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		snippet := string(data)
@@ -321,6 +329,23 @@ func (c *Client) UploadAsset(ctx context.Context, slug, name string, jpg []byte)
 		return err
 	}
 	return c.do(ctx, http.MethodPost, "/api/recipes/"+url.PathEscape(slug)+"/assets", "", ct, body, nil)
+}
+
+// AssetNames lists the names of the recipe's assets.
+func (c *Client) AssetNames(ctx context.Context, slug string) ([]string, error) {
+	var res struct {
+		Assets []struct {
+			Name string `json:"name"`
+		} `json:"assets"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/recipes/"+url.PathEscape(slug), "", nil, &res); err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(res.Assets))
+	for _, a := range res.Assets {
+		names = append(names, a.Name)
+	}
+	return names, nil
 }
 
 // SetImage replaces the recipe's cover image.

@@ -26,6 +26,7 @@ type fakeMealie struct {
 	failUpdate  int // remaining UpdateRecipe failures
 	createCalls int
 	failAsset   int
+	failAssetOn string // fail the first upload of this asset name
 	panicUpdate bool
 }
 
@@ -72,8 +73,16 @@ func (f *fakeMealie) UploadAsset(_ context.Context, slug, name string, _ []byte)
 		f.failAsset--
 		return errors.New("asset failed")
 	}
+	if f.failAssetOn != "" && f.failAssetOn == name {
+		f.failAssetOn = ""
+		return errors.New("asset failed")
+	}
 	f.assets[slug] = append(f.assets[slug], name)
 	return nil
+}
+func (f *fakeMealie) AssetNames(_ context.Context, slug string) ([]string, error) {
+	f.log("assets")
+	return append([]string(nil), f.assets[slug]...), nil
 }
 func (f *fakeMealie) SetImage(_ context.Context, slug string, _ []byte) error {
 	f.log("image")
@@ -412,6 +421,23 @@ func TestDuplicateFlagSurvivesRetry(t *testing.T) {
 	}
 	if !found || h.m.createCalls != 1 {
 		t.Fatalf("tags %v creates %d", h.m.updates["slug-a"].Tags, h.m.createCalls)
+	}
+}
+
+func TestRetryDoesNotReuploadAssets(t *testing.T) {
+	h := newHarness(t)
+	id := h.job(map[string]string{"result.json": oneRecipe})
+	h.m.failAssetOn = "page-2"
+	h.tick()
+	if h.has("archive", id, "mealie.json") {
+		t.Fatal("archived despite asset failure")
+	}
+	h.tick()
+	if !h.has("archive", id, "mealie.json") {
+		t.Fatal("retry did not archive")
+	}
+	if got := h.m.assets["slug-a"]; len(got) != 2 || got[0] != "page-1" || got[1] != "page-2" {
+		t.Fatalf("assets %v", got)
 	}
 }
 

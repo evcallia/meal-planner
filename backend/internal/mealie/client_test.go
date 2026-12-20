@@ -296,6 +296,46 @@ func TestUploadAssetMultipartFields(t *testing.T) {
 	}
 }
 
+func TestAssetNames(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		js(w, 200, map[string]any{"slug": "my-slug", "assets": []map[string]any{
+			{"name": "page-1", "icon": "mdi-file-image", "fileName": "page-1.jpg"},
+			{"name": "page-2", "icon": "mdi-file-image", "fileName": "page-2.jpg"},
+		}})
+	}}
+	s := f.server(t)
+	got, err := New(s.URL, "tok", "", s.Client()).AssetNames(context.Background(), "my-slug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "page-1" || got[1] != "page-2" {
+		t.Fatalf("names %v", got)
+	}
+	if r := f.reqs[0]; r.Method != "GET" || r.Path != "/api/recipes/my-slug" {
+		t.Fatalf("%s %s", r.Method, r.Path)
+	}
+}
+
+func TestDefaultClientHasTimeout(t *testing.T) {
+	if c := New("http://m", "tok", "", nil); c.hc.Timeout <= 0 {
+		t.Fatalf("timeout %v", c.hc.Timeout)
+	}
+}
+
+func TestOversizedResponseRejected(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`"`))
+		w.Write([]byte(strings.Repeat("a", maxResponseSize)))
+		w.Write([]byte(`"`))
+	}}
+	s := f.server(t)
+	_, err := New(s.URL, "tok", "", s.Client()).CreateEmpty(context.Background(), "x")
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("err %v", err)
+	}
+}
+
 func TestSetImage(t *testing.T) {
 	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { js(w, 200, map[string]any{}) }}
 	s := f.server(t)
