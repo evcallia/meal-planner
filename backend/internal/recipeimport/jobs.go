@@ -364,9 +364,11 @@ func (s Store) list(states ...string) ([]Job, error) {
 // List returns every job, newest first.
 func (s Store) List() ([]Job, error) { return s.list(allDirs...) }
 
-// Done returns done/ jobs without failed.txt that hold result.json or
-// error.txt, including runner-failed ones so the caller can mark and notify.
-// A job with neither is mid-Requeue and is skipped.
+const requeueGrace = time.Minute
+
+// Done returns done/ jobs without failed.txt, including runner-failed ones
+// so the caller can mark and notify. A job with neither result.json nor
+// error.txt is skipped as mid-Requeue until requeueGrace has passed.
 func (s Store) Done() ([]Job, error) {
 	all, err := s.list(dirDone)
 	if err != nil {
@@ -384,6 +386,8 @@ func (s Store) Done() ([]Job, error) {
 			continue
 		}
 		if isFile(r, rel(dir, "result.json")) || isFile(r, rel(dir, "error.txt")) {
+			out = append(out, j)
+		} else if fi, err := r.Lstat(dir); err == nil && time.Since(fi.ModTime()) > requeueGrace {
 			out = append(out, j)
 		}
 	}

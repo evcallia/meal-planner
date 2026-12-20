@@ -21,6 +21,14 @@ function readCached(): boolean | null {
 export function useRecipeImportAvailable(signedIn: boolean): boolean | null {
   const [available, setAvailable] = useState<boolean | null>(readCached);
   const isOnline = useOnlineStatus();
+  const [checks, setChecks] = useState(0);
+
+  // Re-check when the app comes back to the foreground: server config can change.
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') setChecks(n => n + 1); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -39,7 +47,7 @@ export function useRecipeImportAvailable(signedIn: boolean): boolean | null {
         if (!cancelled) setAvailable(prev => prev ?? false);
       });
     return () => { cancelled = true; };
-  }, [signedIn, isOnline]);
+  }, [signedIn, isOnline, checks]);
 
   return available;
 }

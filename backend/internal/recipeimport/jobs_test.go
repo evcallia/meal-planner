@@ -694,3 +694,19 @@ func TestRequeueLeavesNoFailedTxtInQueue(t *testing.T) {
 		t.Error("queue/ job should carry its photos and no failed.txt")
 	}
 }
+
+func TestDoneReturnsEmptyJobAfterGrace(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	if jobs, _ := s.Done(); len(jobs) != 0 {
+		t.Fatalf("fresh empty job should be skipped: %+v", jobs)
+	}
+	old := time.Now().Add(-2 * requeueGrace)
+	if err := os.Chtimes(filepath.Join(s.Root, "done", id), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, _ := s.Done(); len(jobs) != 1 {
+		t.Fatalf("stale empty job should be returned so it can be failed: %+v", jobs)
+	}
+}

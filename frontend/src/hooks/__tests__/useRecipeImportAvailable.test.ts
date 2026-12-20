@@ -81,4 +81,14 @@ describe('useRecipeImportAvailable', () => {
     await waitFor(() => expect(result.current).toBe(true));
     expect(mockGetStatus).toHaveBeenCalledTimes(1);
   });
+
+  it('re-checks when the app returns to the foreground', async () => {
+    mockGetStatus.mockResolvedValueOnce({ enabled: true }).mockResolvedValueOnce({ enabled: false });
+    const { result } = renderHook(() => useRecipeImportAvailable(true));
+    await waitFor(() => expect(result.current).toBe(true));
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(result.current).toBe(false));
+    expect(mockGetStatus).toHaveBeenCalledTimes(2);
+  });
 });
