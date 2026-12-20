@@ -452,3 +452,51 @@ func TestUpdateRecipeKeepsServerName(t *testing.T) {
 		t.Fatalf("server-owned fields overwritten: %v", m)
 	}
 }
+
+func TestListRecipesPages(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("page") {
+		case "1":
+			w.Write([]byte(`{"page":1,"perPage":200,"total":3,"totalPages":2,"items":[{"id":"a","slug":"tacos","name":"Tacos"},{"id":"b","slug":"soup","name":"Soup"}]}`))
+		case "2":
+			w.Write([]byte(`{"page":2,"perPage":200,"total":3,"totalPages":2,"items":[{"id":"c","slug":"pie","name":"Pie"}]}`))
+		default:
+			w.WriteHeader(400)
+		}
+	}}
+	c := New(f.server(t).URL, "tok", nil)
+	got, err := c.ListRecipes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []RecipeSummary{{"a", "tacos", "Tacos"}, {"b", "soup", "Soup"}, {"c", "pie", "Pie"}}
+	if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	if len(f.reqs) != 2 || f.reqs[0].Auth != "Bearer tok" || !strings.Contains(f.reqs[0].Query, "perPage=200") {
+		t.Fatalf("reqs %+v", f.reqs)
+	}
+}
+
+func TestRecipeIngredientsParsesRecipe(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		if r.URL.Path != "/api/recipes/tacos" {
+			w.WriteHeader(404)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"recipeIngredient":[
+			{"note":"diced","display":"1 red pepper diced","food":{"name":"red pepper"}},
+			{"note":"Salt","display":"Salt","food":null},
+			{"title":"Sauce","note":"","display":""}]}`))
+	}}
+	c := New(f.server(t).URL, "tok", nil)
+	got, err := c.RecipeIngredients(context.Background(), "tacos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "1 red pepper diced" || got[1] != "Salt" {
+		t.Fatalf("got %v", got)
+	}
+}

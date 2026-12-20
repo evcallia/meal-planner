@@ -131,6 +131,47 @@ func (c *Client) doJSON(ctx context.Context, method, path, query string, in, out
 	return c.do(ctx, method, path, query, ct, b, out)
 }
 
+// RecipeSummary is the list-view identity of a Mealie recipe.
+type RecipeSummary struct{ ID, Slug, Name string }
+
+const listPageSize = 200
+
+// ListRecipes returns every recipe, following Mealie's page counter.
+func (c *Client) ListRecipes(ctx context.Context) ([]RecipeSummary, error) {
+	out := []RecipeSummary{}
+	for page := 1; ; page++ {
+		var res struct {
+			Items []struct {
+				ID   string `json:"id"`
+				Slug string `json:"slug"`
+				Name string `json:"name"`
+			} `json:"items"`
+			TotalPages int `json:"totalPages"`
+		}
+		q := fmt.Sprintf("page=%d&perPage=%d", page, listPageSize)
+		if err := c.doJSON(ctx, http.MethodGet, "/api/recipes", q, nil, &res); err != nil {
+			return nil, err
+		}
+		for _, it := range res.Items {
+			out = append(out, RecipeSummary{ID: it.ID, Slug: it.Slug, Name: it.Name})
+		}
+		if page >= res.TotalPages || len(res.Items) == 0 {
+			return out, nil
+		}
+	}
+}
+
+// RecipeIngredients returns the recipe's ingredients as text lines.
+func (c *Client) RecipeIngredients(ctx context.Context, slug string) ([]string, error) {
+	var res struct {
+		Ingredients []RawIngredient `json:"recipeIngredient"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/recipes/"+url.PathEscape(slug), "", nil, &res); err != nil {
+		return nil, err
+	}
+	return IngredientLines(res.Ingredients), nil
+}
+
 // NameExists reports whether a recipe with exactly this name (trimmed,
 // case-insensitive) exists; Mealie's search is fuzzy so results are re-checked.
 func (c *Client) NameExists(ctx context.Context, name string) (bool, error) {
