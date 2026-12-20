@@ -133,4 +133,25 @@ describe('MealItem recipe link', () => {
     fireEvent.click(button)
     expect(screen.getByRole('menu').style.left).toBe(expected)
   })
+
+  it.each(['resize', 'orientationchange'])('closes the menu on %s', (type) => {
+    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
+    fireEvent(window, new Event(type))
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('clamps to the visual viewport when it is narrower than the window', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 430 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: { width: 390, height: 700 } })
+    try {
+      render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={vi.fn()} />)
+      const button = screen.getByRole('button', { name: 'Recipe link' })
+      button.getBoundingClientRect = () => ({ left: 414, right: 430, top: 100, bottom: 116, width: 16, height: 16, x: 414, y: 100, toJSON: () => ({}) })
+      fireEvent.click(button)
+      expect(screen.getByRole('menu').style.left).toBe(`${390 - 160 - 8}px`)
+    } finally {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined })
+    }
+  })
 })

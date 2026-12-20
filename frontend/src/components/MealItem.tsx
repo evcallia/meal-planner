@@ -71,7 +71,10 @@ export function MealItem({
       ? prev : { width: el.offsetWidth, height: el.offsetHeight }));
   }, [recipeMenu]);
   const recipeMenuSpot = recipeMenu
-    ? placeMenu(recipeMenu.anchor, recipeMenuSize, { width: window.innerWidth, height: window.innerHeight })
+    ? placeMenu(recipeMenu.anchor, recipeMenuSize, {
+      width: window.visualViewport?.width ?? window.innerWidth,
+      height: window.visualViewport?.height ?? window.innerHeight,
+    })
     : null;
 
   useEffect(() => {
@@ -83,14 +86,19 @@ export function MealItem({
       if (!recipeMenuRef.current?.contains(target)) setRecipeMenu(null);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setRecipeMenu(null); };
-    const onScroll = () => setRecipeMenu(null);
+    // Scrolling, resizing or rotating moves the anchor out from under the menu.
+    const dismiss = () => setRecipeMenu(null);
     window.addEventListener('pointerdown', close, true);
     window.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    window.addEventListener('orientationchange', dismiss);
     return () => {
       window.removeEventListener('pointerdown', close, true);
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('orientationchange', dismiss);
     };
   }, [recipeMenu]);
   const dragRef = useRef<HTMLDivElement>(null);
