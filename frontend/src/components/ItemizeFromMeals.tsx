@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getDays, type MealieRecipe } from '../api/client';
+import { getDays, type ItemizeResult, type MealieRecipe } from '../api/client';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import type { DayData, GrocerySection } from '../types';
+import type { DayData } from '../types';
 import { decodeHtmlEntities } from '../utils/html';
 import { splitHtmlLines } from '../utils/htmlLines';
 import { lineRecipeId, recipeMissing } from '../utils/mealieLink';
 import { matchRecipes } from './RecipeSuggestions';
-import { ItemizeReview, formatMealDate, type ItemizeMealLine, type ItemizeSelection } from './ItemizeReview';
+import { ItemizeReview, formatMealDate, type ItemizeSelection } from './ItemizeReview';
 
 const INITIAL_DAYS = 8;
 const MORE_DAYS = 7;
@@ -15,7 +15,7 @@ interface ItemizeFromMealsProps {
   recipes: MealieRecipe[];
   sync: (force?: boolean) => Promise<boolean>;
   onClose: () => void;
-  onAdded: (sections: GrocerySection[], added: number, meals: ItemizeMealLine[]) => void;
+  onAdded: (result: ItemizeResult, added: number) => void;
 }
 
 function dateOffset(start: Date, offset: number): string {

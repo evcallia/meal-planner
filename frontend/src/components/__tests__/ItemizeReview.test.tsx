@@ -113,7 +113,8 @@ describe('ItemizeReview', () => {
   it('sends every selected meal line with its date and line index', async () => {
     const onDone = vi.fn()
     const sections = [{ id: 's1', name: 'Produce', position: 0, items: [] }]
-    mockItemize.mockResolvedValue({ sections, marked: [{ date: '2026-12-21', line_index: 0 }] })
+    const result = { sections, created: [], bumped: [], marked: [{ date: '2026-12-21', line_index: 0, was_itemized: false }] }
+    mockItemize.mockResolvedValue(result)
     renderReview([tacosMon, tacosWed, curry], onDone)
     await waitFor(() => expect(screen.getAllByDisplayValue('Tortillas')).toHaveLength(2))
     await screen.findByDisplayValue('Rice')
@@ -123,8 +124,8 @@ describe('ItemizeReview', () => {
       { date: '2026-12-21', line_index: 0 },
       { date: '2026-12-23', line_index: 2 },
     ])
-    // onDone gets the lines the server marked, not the lines sent.
-    expect(onDone).toHaveBeenCalledWith(sections, 8, [{ date: '2026-12-21', line_index: 0 }])
+    // onDone gets the server's answer (what changed, for undo) and the count sent.
+    expect(onDone).toHaveBeenCalledWith(result, 8)
   })
 
   it('keeps the review open with an error when adding fails', async () => {

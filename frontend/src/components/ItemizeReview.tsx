@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, getMealieIngredients, itemizeGroceries } from '../api/client';
+import { ApiError, getMealieIngredients, itemizeGroceries, type ItemizeResult } from '../api/client';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import type { GrocerySection } from '../types';
 
 export interface ItemizeMealLine {
   date: string;
@@ -30,8 +29,8 @@ type SectionState =
 interface ItemizeReviewProps {
   selections: ItemizeSelection[];
   onBack: () => void;
-  // marked: the meal lines the server flagged, which may be fewer than were sent.
-  onDone: (sections: GrocerySection[], added: number, marked: ItemizeMealLine[]) => void;
+  // added: the number of lines sent.
+  onDone: (result: ItemizeResult, added: number) => void;
 }
 
 export function formatMealDate(date: string): string {
@@ -85,8 +84,7 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
     setAdding(true);
     setAddError(false);
     try {
-      const { sections, marked } = await itemizeGroceries({ items, meals });
-      onDone(sections, count, marked);
+      onDone(await itemizeGroceries({ items, meals }), count);
     } catch {
       setAddError(true);
       setAdding(false);

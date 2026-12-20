@@ -980,10 +980,17 @@ export async function getMealieIngredients(id: string): Promise<{ lines: string[
   return fetchAPI<{ lines: string[] }>(`/mealie/recipes/${encodeURIComponent(id)}/ingredients`);
 }
 
+// created/bumped/marked are what undo reverses; marked holds only the meal lines that exist.
+export interface ItemizeResult {
+  sections: GrocerySection[];
+  created: string[];
+  bumped: { id: string; previous_quantity: string | null }[];
+  marked: { date: string; line_index: number; was_itemized: boolean }[];
+}
+
 export async function itemizeGroceries(body: {
   items: { name: string }[];
   meals: { date: string; line_index: number }[];
-}): Promise<{ sections: GrocerySection[]; marked: { date: string; line_index: number }[] }> {
-  // marked: the meal lines the server actually flagged as itemized.
-  return fetchAPI<{ sections: GrocerySection[]; marked: { date: string; line_index: number }[] }>('/grocery/itemize', { method: 'POST', body: JSON.stringify(body) });
+}): Promise<ItemizeResult> {
+  return fetchAPI<ItemizeResult>('/grocery/itemize', { method: 'POST', body: JSON.stringify(body) });
 }

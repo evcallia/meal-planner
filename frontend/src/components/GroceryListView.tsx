@@ -19,9 +19,8 @@ import { flashItems } from '../utils/recentFlash';
 import { toTitleCase } from '../utils/titleCase';
 import { parseServerDate } from '../utils/serverDate';
 import { parseQuantity } from '../utils/quantity';
-import type { MealieRecipe } from '../api/client';
+import type { ItemizeResult, MealieRecipe } from '../api/client';
 import { ItemizeFromMeals } from './ItemizeFromMeals';
-import type { ItemizeMealLine } from './ItemizeReview';
 
 // Re-exported for the store chips + existing importers; the constant itself
 // lives with the shared checklist parts.
@@ -101,7 +100,7 @@ export function GroceryListView({
   onUpdateDisplayPrefs,
   mealie,
 }: GroceryListViewProps) {
-  const { sections, loading, mergeList, toggleItem, addItem, deleteItem, editItem, clearChecked, clearAll, reorderSections, reorderItems, reorderItemsGlobal, renameSection, deleteSection, createSection, moveItem, batchUpdateStoreId, itemDefaultsMap, removeItemDefault } = useGroceryList();
+  const { sections, loading, mergeList, toggleItem, addItem, deleteItem, editItem, clearChecked, clearAll, reorderSections, reorderItems, reorderItemsGlobal, renameSection, deleteSection, createSection, moveItem, batchUpdateStoreId, itemDefaultsMap, removeItemDefault, applyItemize } = useGroceryList();
   const { stores, createStore, renameStore, removeStore, reorderStores } = useStores({
     grocerySections: sections,
     onItemsStoreChanged: batchUpdateStoreId,
@@ -148,21 +147,13 @@ export function GroceryListView({
   const itemizeNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (itemizeNoticeTimer.current) clearTimeout(itemizeNoticeTimer.current); }, []);
 
-  // Applies the response as the realtime events would: the server skips them for this client.
-  const handleItemized = useCallback((result: GrocerySection[], added: number, marked: ItemizeMealLine[]) => {
+  const handleItemized = useCallback((result: ItemizeResult, added: number) => {
     setShowItemize(false);
-    window.dispatchEvent(new CustomEvent('meal-planner-realtime', {
-      detail: { type: 'grocery.updated', payload: { action: 'replaced', sections: result } },
-    }));
-    for (const m of marked) {
-      window.dispatchEvent(new CustomEvent('meal-planner-realtime', {
-        detail: { type: 'item.updated', payload: { date: m.date, line_index: m.line_index, itemized: true } },
-      }));
-    }
+    void applyItemize(result);
     setItemizeNotice(`Added ${added} ${added === 1 ? 'ingredient' : 'ingredients'}`);
     if (itemizeNoticeTimer.current) clearTimeout(itemizeNoticeTimer.current);
     itemizeNoticeTimer.current = setTimeout(() => setItemizeNotice(null), 3000);
-  }, []);
+  }, [applyItemize]);
   const selectedStoreIds = useMemo(() => new Set(selectedStores), [selectedStores]);
   const excludedStoreIds = useMemo(() => new Set(excludedStores), [excludedStores]);
   // When stores are hidden there is no chip UI to reveal or change the filter,
