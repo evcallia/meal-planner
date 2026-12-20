@@ -46,3 +46,9 @@ export function unlinkLine(lineHtml: string): string {
   return lineHtml.replace(ANCHOR, (whole, attrs: string, inner: string) =>
     recipeClass(attrs) === null ? whole : inner);
 }
+
+// A linked recipe is gone from Mealie when the synced list has entries but not its id.
+// An empty list means not synced yet, so links stay as they are.
+export function recipeMissing(id: string | null, recipes: MealieRecipe[] | undefined): boolean {
+  return id !== null && !!recipes && recipes.length > 0 && !recipes.some(r => r.id === id);
+}

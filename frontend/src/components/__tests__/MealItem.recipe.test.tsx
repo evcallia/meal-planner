@@ -42,6 +42,21 @@ describe('MealItem recipe link', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('a recipe no longer in Mealie shows as unlinked text with only Unlink', () => {
+    const onUnlinkRecipe = vi.fn()
+    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} recipeMissing onUnlinkRecipe={onUnlinkRecipe} />)
+    expect(screen.queryByRole('button', { name: 'Recipe link' })).toBeNull()
+    expect(screen.getByText('Tacos').closest('a')).toBeNull()
+    fireEvent.click(screen.getByText('Tacos'))
+    expect(props.onTextClick).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe not in Mealie' }))
+    expect(screen.queryByRole('menuitem', { name: 'Open in Mealie' })).toBeNull()
+    expect(screen.getByRole('menu')).toHaveTextContent('Not in Mealie')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink' }))
+    expect(onUnlinkRecipe).toHaveBeenCalledTimes(1)
+  })
+
   it('places the indicator before the line text, so hover-only controls after it cannot shift it', () => {
     render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onDelete={vi.fn()} />)
     const button = screen.getByRole('button', { name: 'Recipe link' })

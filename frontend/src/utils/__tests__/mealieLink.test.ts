@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { linkHtml, lineRecipeId, unlinkLine } from '../mealieLink';
+import { linkHtml, lineRecipeId, recipeMissing, unlinkLine } from '../mealieLink';
 
 const recipe = { id: 'abc-123', slug: 'pad-thai', name: 'Pad Thai' };
 
@@ -54,5 +54,13 @@ describe('mealieLink', () => {
 
   it('omits href when there is no public url', () => {
     expect(linkHtml(recipe, '')).toBe('<a class="mealie-recipe mr-abc-123">Pad Thai</a>');
+  });
+
+  it('a linked id is missing only when the synced list is non-empty and lacks it', () => {
+    expect(recipeMissing('abc-123', [recipe])).toBe(false);
+    expect(recipeMissing('gone', [recipe])).toBe(true);
+    expect(recipeMissing('gone', [])).toBe(false);
+    expect(recipeMissing('gone', undefined)).toBe(false);
+    expect(recipeMissing(null, [recipe])).toBe(false);
   });
 });

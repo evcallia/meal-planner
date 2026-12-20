@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getMealieIngredients, itemizeGroceries } from '../api/client';
+import { ApiError, getMealieIngredients, itemizeGroceries } from '../api/client';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { GrocerySection } from '../types';
 
@@ -24,6 +24,7 @@ interface ReviewLine {
 type SectionState =
   | { status: 'loading' }
   | { status: 'error' }
+  | { status: 'gone' }
   | { status: 'loaded'; lines: ReviewLine[] };
 
 interface ItemizeReviewProps {
@@ -53,8 +54,9 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
       .then(({ lines }) => {
         setStates(prev => ({ ...prev, [sel.key]: { status: 'loaded', lines: lines.map(text => ({ text, ticked: true })) } }));
       })
-      .catch(() => {
-        setStates(prev => ({ ...prev, [sel.key]: { status: 'error' } }));
+      .catch((err: unknown) => {
+        const status = err instanceof ApiError && err.status === 404 ? 'gone' : 'error';
+        setStates(prev => ({ ...prev, [sel.key]: { status } }));
       });
   }, []);
 
@@ -121,6 +123,9 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
                   <span className="flex-1">Couldn't load the ingredients.</span>
                   <button onClick={() => load(sel)} className="text-blue-500 hover:text-blue-700 dark:text-blue-400">Retry</button>
                 </div>
+              )}
+              {s.status === 'gone' && (
+                <p className="py-2 text-sm text-gray-500 dark:text-gray-400">No longer in Mealie</p>
               )}
               {s.status === 'loaded' && s.lines.length === 0 && (
                 <p className="py-2 text-sm text-gray-500 dark:text-gray-400">No ingredients.</p>

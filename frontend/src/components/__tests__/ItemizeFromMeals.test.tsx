@@ -98,6 +98,13 @@ describe('ItemizeFromMeals', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   })
 
+  it('a line linked to a recipe no longer in Mealie cannot be ticked', async () => {
+    renderPicker({ recipes: [recipes[0]] })
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+    expect(within(dayGroup(0)).getByRole('checkbox', { name: 'Tacos' })).toBeDisabled()
+    expect(within(dayGroup(2)).getByRole('checkbox', { name: 'Chicken Curry' })).toBeEnabled()
+  })
+
   it('an itemized line shows the indicator and stays selectable', async () => {
     renderPicker()
     await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))

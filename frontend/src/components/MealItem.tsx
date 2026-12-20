@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { autoLinkUrls } from '../utils/autolink';
-import { lineRecipeId } from '../utils/mealieLink';
+import { lineRecipeId, unlinkLine } from '../utils/mealieLink';
 import { decodeHtmlEntities } from '../utils/html';
 import { sanitizeHtml } from '../utils/sanitize';
 
@@ -20,6 +20,8 @@ interface MealItemProps {
   // Mealie link: Open in Mealie uses recipeUrl, else the link's own href.
   recipeUrl?: string;
   onUnlinkRecipe?: () => void;
+  // The linked recipe is no longer in Mealie: shown as plain text, with only Unlink.
+  recipeMissing?: boolean;
 }
 
 const SWIPE_THRESHOLD = 50;
@@ -39,10 +41,12 @@ export function MealItem({
   dragHandleMouseDown,
   recipeUrl,
   onUnlinkRecipe,
+  recipeMissing = false,
 }: MealItemProps) {
   const decodedHtml = decodeHtmlEntities(html);
-  const linkedHtml = sanitizeHtml(autoLinkUrls(decodedHtml));
   const hasRecipe = lineRecipeId(decodedHtml) !== null;
+  const missing = hasRecipe && recipeMissing;
+  const linkedHtml = sanitizeHtml(autoLinkUrls(missing ? unlinkLine(decodedHtml) : decodedHtml));
   const textRef = useRef<HTMLSpanElement>(null);
   const recipeMenuRef = useRef<HTMLDivElement>(null);
   const recipeButtonRef = useRef<HTMLButtonElement>(null);
@@ -51,7 +55,7 @@ export function MealItem({
   const openRecipeMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const rect = e.currentTarget.getBoundingClientRect();
-    const href = recipeUrl || textRef.current?.querySelector('a.mealie-recipe[href]')?.getAttribute('href') || null;
+    const href = missing ? null : recipeUrl || textRef.current?.querySelector('a.mealie-recipe[href]')?.getAttribute('href') || null;
     setRecipeMenu(m => (m ? null : { top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right), href }));
   };
 
@@ -217,11 +221,11 @@ export function MealItem({
           <button
             type="button"
             ref={recipeButtonRef}
-            aria-label="Recipe link"
+            aria-label={missing ? 'Recipe not in Mealie' : 'Recipe link'}
             aria-haspopup="menu"
             aria-expanded={recipeMenu !== null}
             onClick={openRecipeMenu}
-            className={`shrink-0 ${showItemizedColumn ? "" : "mr-1.5"} text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 ${compact ? '' : 'mt-0.5'} ${showHeader && showItemizedColumn ? 'mt-4' : ''}`}
+            className={`shrink-0 ${showItemizedColumn ? "" : "mr-1.5"} ${missing ? 'opacity-40' : ''} text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 ${compact ? '' : 'mt-0.5'} ${showHeader && showItemizedColumn ? 'mt-4' : ''}`}
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
@@ -251,6 +255,9 @@ export function MealItem({
             onTouchStart={e => e.stopPropagation()}
             onMouseDown={e => e.stopPropagation()}
           >
+            {missing && (
+              <p className="px-3 py-2 text-gray-400 dark:text-gray-500">Not in Mealie</p>
+            )}
             {recipeMenu.href && (
               <a
                 role="menuitem"

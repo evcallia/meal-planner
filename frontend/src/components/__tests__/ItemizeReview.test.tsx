@@ -5,7 +5,8 @@ const mockIngredients = vi.fn()
 const mockItemize = vi.fn()
 let online = true
 
-vi.mock('../../api/client', () => ({
+vi.mock('../../api/client', async (orig) => ({
+  ApiError: (await orig<typeof import('../../api/client')>()).ApiError,
   getMealieIngredients: (...a: unknown[]) => mockIngredients(...a),
   itemizeGroceries: (...a: unknown[]) => mockItemize(...a),
 }))
@@ -14,6 +15,7 @@ vi.mock('../../hooks/useOnlineStatus', () => ({
 }))
 
 import { ItemizeReview, type ItemizeSelection } from '../ItemizeReview'
+import { ApiError } from '../../api/client'
 
 const tacosMon: ItemizeSelection = { key: 'k1', recipeId: 'd4', name: 'Tacos', meal: { date: '2026-12-21', line_index: 0 } }
 const tacosWed: ItemizeSelection = { key: 'k2', recipeId: 'd4', name: 'Tacos', meal: { date: '2026-12-23', line_index: 2 } }
@@ -66,6 +68,18 @@ describe('ItemizeReview', () => {
     expect(body.items).toEqual([{ name: '1 lb ground beef' }, { name: 'Red pepper' }, { name: 'Tortillas' }])
     expect(body.meals).toEqual([{ date: '2026-12-21', line_index: 0 }])
     expect(retry).toBeInTheDocument()
+  })
+
+  it('a recipe gone from Mealie says so, without Retry', async () => {
+    mockIngredients.mockImplementation(async (id: string) => {
+      if (id === 'a1') throw new ApiError(404, 'Recipe not found')
+      return { lines: LINES[id] }
+    })
+    renderReview([tacosMon, curry])
+    expect(await screen.findByText('No longer in Mealie')).toBeInTheDocument()
+    await screen.findByDisplayValue('Tortillas')
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add 3 items' })).toBeEnabled()
   })
 
   it('Retry reloads a failed section', async () => {

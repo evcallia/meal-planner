@@ -84,6 +84,40 @@ describe.each([false, true])('DayCard Mealie linking (compact=%s)', (compactView
     expect(onNotesChange).toHaveBeenCalledWith('x &lt;i&gt; y<div>A &lt;b&gt;</div>')
   })
 
+  it('a line linked to a recipe missing from the synced list shows as not in Mealie', () => {
+    const onNotesChange = vi.fn()
+    const gone = { id: 'z9', slug: 'gone', name: 'Gone' }
+    render(
+      <DayCard
+        day={day(`${linkHtml(recipes[1], URL)}<div>${linkHtml(gone, URL)}</div>`)}
+        isToday={false}
+        onNotesChange={onNotesChange}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: true, recipes, publicUrl: URL }}
+      />
+    )
+    expect(screen.getAllByRole('button', { name: 'Recipe link' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe not in Mealie' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink' }))
+    expect(onNotesChange).toHaveBeenCalledWith(`${linkHtml(recipes[1], URL)}<div>Gone</div>`)
+  })
+
+  it('an empty recipe list leaves links as they are', () => {
+    render(
+      <DayCard
+        day={day(linkHtml(recipes[1], URL))}
+        isToday={false}
+        onNotesChange={vi.fn()}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: false, recipes: [], publicUrl: URL }}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Recipe link' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Recipe not in Mealie' })).toBeNull()
+  })
+
   it('never renders suggestions when the setting is off', () => {
     render(
       <DayCard

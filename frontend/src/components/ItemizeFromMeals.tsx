@@ -4,7 +4,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { DayData, GrocerySection } from '../types';
 import { decodeHtmlEntities } from '../utils/html';
 import { splitHtmlLines } from '../utils/htmlLines';
-import { lineRecipeId } from '../utils/mealieLink';
+import { lineRecipeId, recipeMissing } from '../utils/mealieLink';
 import { matchRecipes } from './RecipeSuggestions';
 import { ItemizeReview, formatMealDate, type ItemizeMealLine, type ItemizeSelection } from './ItemizeReview';
 
@@ -176,7 +176,8 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
                     <ul className="space-y-1">
                       {lines.map((line, i) => {
                         const text = lineText(line);
-                        const id = lineRecipeId(line);
+                        const linkedId = lineRecipeId(line);
+                        const id = recipeMissing(linkedId, recipes) ? null : linkedId;
                         const key = mealKey(day.date, i);
                         return (
                           <li key={i} className="flex items-center gap-2">

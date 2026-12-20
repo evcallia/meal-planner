@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { DayData } from '../types';
 import type { MealieRecipe } from '../api/client';
-import { linkHtml, lineRecipeId, recipeUrl, unlinkLine } from '../utils/mealieLink';
+import { linkHtml, lineRecipeId, recipeMissing, recipeUrl, unlinkLine } from '../utils/mealieLink';
 import { matchRecipes } from './RecipeSuggestions';
 import { MealItem } from './MealItem';
 import { decodeHtmlEntities } from '../utils/html';
@@ -649,6 +649,7 @@ export function DayCard({
                                 dragHandleMouseDown={getMealHandleMouseDown(i)}
                                 recipeUrl={recipeUrlFor(line)}
                                 onUnlinkRecipe={() => unlinkMealLine(i)}
+                                recipeMissing={recipeMissing(lineRecipeId(line), mealieRecipes)}
                               />
                             </div>
                           </div>
@@ -859,6 +860,7 @@ export function DayCard({
                           dragHandleMouseDown={getMealHandleMouseDown(i)}
                           recipeUrl={recipeUrlFor(line)}
                           onUnlinkRecipe={() => unlinkMealLine(i)}
+                          recipeMissing={recipeMissing(lineRecipeId(line), mealieRecipes)}
                         />
                         {showInsertAfter && <div className="h-0.5 bg-blue-500 rounded-sm" />}
                       </div>
