@@ -1,6 +1,7 @@
 package grocery
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -44,12 +45,12 @@ func TestEnsureSectionMatchesTrimmedNames(t *testing.T) {
 func TestEnsureSectionLocksTheNormalizedName(t *testing.T) {
 	g := sectionDB(t)
 	var keys []string
-	prev := lockSectionName
-	lockSectionName = func(tx *gorm.DB, key string) error {
+	prev := LockSectionName
+	LockSectionName = func(tx *gorm.DB, key string) error {
 		keys = append(keys, key)
 		return nil
 	}
-	t.Cleanup(func() { lockSectionName = prev })
+	t.Cleanup(func() { LockSectionName = prev })
 
 	if _, _, err := EnsureSection(g, "  Canned Goods ", time.Now()); err != nil {
 		t.Fatal(err)
@@ -104,5 +105,30 @@ func TestPlaceSectionDoesNotLearnUncategorized(t *testing.T) {
 	g.Model(&models.ItemDefault{}).Where("item_name = ?", "mystery").Count(&n)
 	if n != 0 {
 		t.Error("an Uncategorized category was remembered")
+	}
+}
+
+// Locks for every section the items could be placed in are taken once each,
+// in sorted order, so concurrent placements cannot deadlock.
+func TestLockPlacementsTakesSortedKeys(t *testing.T) {
+	g := sectionDB(t)
+	produce := " Produce "
+	g.Create(&models.ItemDefault{ID: models.NewID(), ItemName: "onion", SectionName: &produce})
+	var keys []string
+	prev := LockSectionName
+	LockSectionName = func(_ *gorm.DB, key string) error {
+		keys = append(keys, key)
+		return nil
+	}
+	t.Cleanup(func() { LockSectionName = prev })
+
+	err := LockPlacements(g, []Placement{
+		{Name: "Mystery"}, {Name: "Onion", Category: "Veg"}, {Name: "Basil", Category: "herbs"}, {Name: "Lime", Category: " Herbs"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"herbs", "produce", "uncategorized"}; !reflect.DeepEqual(keys, want) {
+		t.Fatalf("keys = %v, want %v", keys, want)
 	}
 }

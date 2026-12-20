@@ -66,6 +66,15 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 	isBumped := map[uuid.UUID]bool{}
 	batch := models.NewID()
 	err := a.DB.Transaction(func(tx *gorm.DB) error {
+		placements := []grocery.Placement{}
+		for _, it := range payload.Items {
+			if name := strings.TrimSpace(it.Name); name != "" {
+				placements = append(placements, grocery.Placement{Name: name, Category: it.Category})
+			}
+		}
+		if err := grocery.LockPlacements(tx, placements); err != nil {
+			return err
+		}
 		var open []*models.GroceryItem
 		if err := tx.Where("checked = ?", false).Order("position asc, id asc").Find(&open).Error; err != nil {
 			return err

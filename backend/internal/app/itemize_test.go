@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"gorm.io/gorm"
+
+	"mealplanner/internal/grocery"
 	"mealplanner/internal/mealie"
 	"mealplanner/internal/models"
 )
@@ -407,6 +410,33 @@ func TestItemizeUsesCategoryWhenNothingRemembered(t *testing.T) {
 	}
 	if _, ok := findItemDefault(ta, "mystery"); ok {
 		t.Error("an Uncategorized placement was remembered")
+	}
+}
+
+// Itemize takes every section-name lock it needs up front, in sorted order.
+func TestItemizeLocksSectionNamesSortedUpFront(t *testing.T) {
+	ta := newItemizeApp(t)
+	ta.App.DB.Create(&models.ItemDefault{ItemName: "onion", SectionName: strp("Produce")})
+	var keys []string
+	prev := grocery.LockSectionName
+	grocery.LockSectionName = func(_ *gorm.DB, key string) error {
+		keys = append(keys, key)
+		return nil
+	}
+	t.Cleanup(func() { grocery.LockSectionName = prev })
+
+	resp := ta.POST("/api/grocery/itemize", map[string]any{
+		"items": []map[string]any{
+			{"name": "Mystery"}, {"name": "Onion"}, {"name": "Basil", "category": "Herbs"}, {"name": "  "},
+		},
+		"meals": []map[string]any{},
+	})
+	if resp.Status != 200 {
+		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
+	}
+	want := []string{"herbs", "produce", "uncategorized"}
+	if len(keys) < len(want) || strings.Join(keys[:len(want)], ",") != strings.Join(want, ",") {
+		t.Fatalf("lock keys = %v, want %v first", keys, want)
 	}
 }
 

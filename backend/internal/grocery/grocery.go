@@ -4,6 +4,7 @@ package grocery
 
 import (
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -57,7 +58,7 @@ func EnsureSection(db *gorm.DB, name string, now time.Time) (id uuid.UUID, creat
 	name = strings.TrimSpace(name)
 	key := strings.ToLower(name)
 	err = db.Transaction(func(tx *gorm.DB) error {
-		if err := lockSectionName(tx, key); err != nil {
+		if err := LockSectionName(tx, key); err != nil {
 			return err
 		}
 		var sec models.GrocerySection
@@ -83,9 +84,9 @@ func EnsureSection(db *gorm.DB, name string, now time.Time) (id uuid.UUID, creat
 	return id, created, nil
 }
 
-// lockSectionName serializes section creation per name until the transaction
+// LockSectionName serializes section creation per name until the transaction
 // ends. Postgres only; SQLite runs one writer at a time anyway.
-var lockSectionName = func(tx *gorm.DB, key string) error {
+var LockSectionName = func(tx *gorm.DB, key string) error {
 	if tx.Dialector.Name() != "postgres" {
 		return nil
 	}
@@ -96,24 +97,56 @@ var lockSectionName = func(tx *gorm.DB, key string) error {
 // else the source's category (blank for none), else "Uncategorized". The
 // chosen section is created when missing; created reports that.
 func PlaceSection(db *gorm.DB, name, category string, now time.Time) (uuid.UUID, bool, error) {
+	section, fromCategory := sectionNameFor(db, name, category)
+	id, created, err := EnsureSection(db, section, now)
+	if err != nil || !fromCategory {
+		return id, created, err
+	}
+	// Remember the category's section; any remembered store is kept.
+	var sec models.GrocerySection
+	if err := db.First(&sec, "id = ?", id).Error; err != nil {
+		return uuid.Nil, false, err
+	}
+	return id, created, UpsertSectionDefault(db, name, sec.Name)
+}
+
+// sectionNameFor names the section PlaceSection uses; fromCategory reports
+// that it came from the source category.
+func sectionNameFor(db *gorm.DB, name, category string) (section string, fromCategory bool) {
 	var def models.ItemDefault
 	if err := db.First(&def, "LOWER(item_name) = LOWER(?)", name).Error; err == nil &&
 		def.SectionName != nil && strings.TrimSpace(*def.SectionName) != "" {
-		return EnsureSection(db, strings.TrimSpace(*def.SectionName), now)
+		return strings.TrimSpace(*def.SectionName), false
 	}
 	if c := strings.TrimSpace(category); c != "" && !strings.EqualFold(c, "Uncategorized") {
-		id, created, err := EnsureSection(db, c, now)
-		if err != nil {
-			return uuid.Nil, false, err
-		}
-		// Remember the category's section; any remembered store is kept.
-		var sec models.GrocerySection
-		if err := db.First(&sec, "id = ?", id).Error; err != nil {
-			return uuid.Nil, false, err
-		}
-		return id, created, UpsertSectionDefault(db, name, sec.Name)
+		return c, true
 	}
-	return EnsureSection(db, "Uncategorized", now)
+	return "Uncategorized", false
+}
+
+// Placement is an item about to be placed, with its source category.
+type Placement struct{ Name, Category string }
+
+// LockPlacements takes, in sorted order, the section-name locks placing these
+// items needs, so callers placing several items cannot deadlock each other.
+// Call it inside the transaction that places them.
+func LockPlacements(tx *gorm.DB, items []Placement) error {
+	seen := map[string]bool{}
+	keys := []string{}
+	for _, it := range items {
+		section, _ := sectionNameFor(tx, strings.TrimSpace(it.Name), it.Category)
+		if key := strings.ToLower(section); !seen[key] {
+			seen[key] = true
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if err := LockSectionName(tx, key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UpsertSectionDefault remembers sectionName for an item, keeping its store.
