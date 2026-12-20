@@ -295,3 +295,15 @@ func TestItemizeNewRowKeepsUndoneBatchLinks(t *testing.T) {
 		t.Errorf("shallot refs = %v", got)
 	}
 }
+
+// A row deleted outside the handlers (Recipe Keeper sync) leaves links never marked detached.
+func TestItemizeNewRowDropsLinksOfRowDeletedBySync(t *testing.T) {
+	ta := newItemizeApp(t)
+	itemizeRecipes(t, ta, []map[string]any{line("Lime", "a1", "Tacos")})
+	ta.App.DB.Where("LOWER(name) = ?", "lime").Delete(&models.GroceryItem{})
+	itemizeRecipes(t, ta, []map[string]any{line("Lime", "b2", "Curry")})
+
+	if got := refsOf(listedItem(t, ta, "Lime", false)); !sameRefs(got, []ref{{"mealie:b2", "Curry", 1}}) {
+		t.Errorf("lime refs = %v", got)
+	}
+}

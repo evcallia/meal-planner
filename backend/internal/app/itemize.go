@@ -92,7 +92,7 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 			if !hasOpenRow(open, name) {
 				// Links left by a deleted row of this name must not attach to the new one;
 				// an undone batch's links stay for its redo.
-				if err := tx.Where("mp_name = ? AND mp_checked = ? AND detached_at IS NOT NULL AND undone_at IS NULL",
+				if err := tx.Where("mp_name = ? AND mp_checked = ? AND undone_at IS NULL",
 					keyOf(name, false).name, false).Delete(&models.MealieLink{}).Error; err != nil {
 					return err
 				}
