@@ -44,21 +44,6 @@ func SetQuantity(item *models.GroceryItem, n int) {
 	item.Quantity = &s
 }
 
-// DefaultSection returns the section remembered for an item name, if that
-// section still exists.
-func DefaultSection(db *gorm.DB, name string) (uuid.UUID, bool) {
-	var def models.ItemDefault
-	if err := db.First(&def, "LOWER(item_name) = LOWER(?)", name).Error; err != nil ||
-		def.SectionName == nil || *def.SectionName == "" {
-		return uuid.Nil, false
-	}
-	var sec models.GrocerySection
-	if err := db.First(&sec, "LOWER(name) = LOWER(?)", *def.SectionName).Error; err != nil {
-		return uuid.Nil, false
-	}
-	return sec.ID, true
-}
-
 // UncategorizedSection returns the "Uncategorized" section, appending it if missing.
 func UncategorizedSection(db *gorm.DB, now time.Time) (uuid.UUID, error) {
 	id, _, err := EnsureSection(db, "Uncategorized", now)
@@ -83,12 +68,16 @@ func EnsureSection(db *gorm.DB, name string, now time.Time) (id uuid.UUID, creat
 }
 
 // PlaceSection picks the section for a new item: its remembered section,
-// created if missing, else "Uncategorized"; created reports a new section.
-func PlaceSection(db *gorm.DB, name string, now time.Time) (uuid.UUID, bool, error) {
+// else the source's category (blank for none), else "Uncategorized". The
+// chosen section is created when missing; created reports that.
+func PlaceSection(db *gorm.DB, name, category string, now time.Time) (uuid.UUID, bool, error) {
 	var def models.ItemDefault
 	if err := db.First(&def, "LOWER(item_name) = LOWER(?)", name).Error; err == nil &&
 		def.SectionName != nil && strings.TrimSpace(*def.SectionName) != "" {
 		return EnsureSection(db, strings.TrimSpace(*def.SectionName), now)
+	}
+	if c := strings.TrimSpace(category); c != "" {
+		return EnsureSection(db, c, now)
 	}
 	return EnsureSection(db, "Uncategorized", now)
 }

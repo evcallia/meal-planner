@@ -276,7 +276,7 @@ func bumpUnchecked(tx *gorm.DB, open []*models.GroceryItem, name string) (*model
 // (else "Uncategorized") with its remembered store; newSection reports that
 // the section was created for it.
 func createItemizedRow(tx *gorm.DB, name string) (row *models.GroceryItem, newSection bool, err error) {
-	sectionID, newSection, err := grocery.PlaceSection(tx, name, models.NowUTC())
+	sectionID, newSection, err := grocery.PlaceSection(tx, name, "", models.NowUTC())
 	if err != nil {
 		return nil, false, err
 	}

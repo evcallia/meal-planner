@@ -250,15 +250,13 @@ func (r *Reconciler) createRow(in ShoppingListItem) (*models.GroceryItem, error)
 	return item, nil
 }
 
-// placeSection resolves the section for a newly-imported item name.
+// placeSection resolves the section for a newly-imported item name:
+// remembered section, then RK's category, then "Uncategorized", creating the
+// chosen section when missing.
 func (r *Reconciler) placeSection(name string) (uuid.UUID, error) {
-	if id, ok := grocery.DefaultSection(r.DB, name); ok {
-		return id, nil
-	}
-	if id, ok := r.sectionFromRKCategory(name); ok {
-		return id, nil
-	}
-	return grocery.UncategorizedSection(r.DB, r.now())
+	category, _ := r.rkCategoryForItem(name)
+	id, _, err := grocery.PlaceSection(r.DB, name, category, r.now())
+	return id, err
 }
 
 // stripZ converts a server timestamp to the form the client must echo back.
