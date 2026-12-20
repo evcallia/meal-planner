@@ -2227,9 +2227,12 @@ export function useGroceryList() {
             await send(
               async () => {
                 try { await deleteGrocerySectionAPI(await resolveIdAsync(sectionId)); } catch (e) {
-                  // A 4xx (rows reached it from elsewhere) is final: not worth queueing.
+                  // A 4xx (rows reached it from elsewhere) is final; 408 and 429 are transient.
                   const status = (e as { status?: unknown })?.status;
-                  if (typeof status === 'number' && status >= 400 && status < 500) { refused = true; return; }
+                  if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+                    refused = true;
+                    return;
+                  }
                   throw e;
                 }
               },

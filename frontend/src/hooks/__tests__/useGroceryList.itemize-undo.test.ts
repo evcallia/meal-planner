@@ -439,10 +439,14 @@ describe('useGroceryList itemize undo/redo', () => {
       await waitFor(() => expect(item(hook.current.sections, 'rk-row')).toBeDefined());
     });
 
-    it('a network failure on the section delete is still queued', async () => {
+    it.each([
+      ['a network failure', new TypeError('Failed to fetch')],
+      ['a 408', Object.assign(new Error('API error: 408'), { status: 408 })],
+      ['a 429', Object.assign(new Error('API error: 429'), { status: 429 })],
+    ])('%s on the section delete is still queued', async (_what, error) => {
       await itemizedWithSection();
       mockAttribution.mockRejectedValue(new Error('offline'));
-      mockDeleteSection.mockRejectedValue(new TypeError('Failed to fetch'));
+      mockDeleteSection.mockRejectedValue(error);
       await act(async () => { await pushActionCalls[0].undo(); });
       expect(mockQueueChange).toHaveBeenCalledWith('grocery-delete-section', '', { sectionId: 's2' });
     });

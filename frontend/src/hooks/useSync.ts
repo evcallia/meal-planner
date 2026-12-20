@@ -555,7 +555,9 @@ export function useSync() {
           }
           try { await deleteGrocerySectionAPI(realSectionId); } catch (e) {
             // A 4xx (the section has rows now) is final; retrying would stall the queue.
-            if (!(e instanceof ApiError && e.status >= 400 && e.status < 500)) throw e;
+            // 408 and 429 are transient and retried like 5xx.
+            const final = e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+            if (!final) throw e;
           }
         } else if (change.type === 'grocery-move-item') {
           const payload = change.payload as { id: string; toSectionId: string; toPosition: number };

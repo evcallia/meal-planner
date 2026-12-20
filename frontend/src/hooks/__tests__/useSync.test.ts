@@ -228,6 +228,23 @@ describe('useSync', () => {
     });
   });
 
+  it.each([408, 429])('keeps a section delete the server answered %i', async (status) => {
+    mockUseOnlineStatus.mockReturnValue(true);
+    mockGetPendingChanges.mockResolvedValue([
+      { id: 13, type: 'grocery-delete-section' as const, date: '', payload: { sectionId: 's2' }, createdAt: Date.now() },
+    ]);
+    const { deleteGrocerySection, ApiError } = await import('../../api/client');
+    vi.mocked(deleteGrocerySection).mockRejectedValue(new ApiError(status));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    renderHook(() => useSync());
+
+    await waitFor(() => expect(deleteGrocerySection).toHaveBeenCalledWith('s2'));
+    await new Promise(r => setTimeout(r, 20));
+    expect(mockRemovePendingChange).not.toHaveBeenCalledWith(13);
+    consoleErrorSpy.mockRestore();
+  });
+
   it('keeps a section delete that failed without a 4xx', async () => {
     mockUseOnlineStatus.mockReturnValue(true);
     mockGetPendingChanges.mockResolvedValue([
