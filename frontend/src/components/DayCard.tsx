@@ -192,10 +192,12 @@ export function DayCard({
     return (r && recipeUrl(r, mealiePublicUrl)) || undefined;
   };
 
+  // Works on the stored HTML: rejoining the decoded lines would turn escaped text into markup.
   const unlinkMealLine = (index: number) => {
-    const next = joinHtmlLines(lines.map((l, i) => (i === index ? unlinkLine(l) : l)));
-    if (next === notes) return;
-    setNotes(next);
+    const stored = day.meal_note?.notes ?? '';
+    const next = joinHtmlLines(splitHtmlLines(stored).map((l, i) => (i === index ? unlinkLine(l) : l)));
+    if (next === stored) return;
+    setNotes(normalizeNotes(next));
     onNotesChange(next);
   };
 

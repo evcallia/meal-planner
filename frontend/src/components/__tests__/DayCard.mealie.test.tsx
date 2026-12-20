@@ -66,6 +66,24 @@ describe.each([false, true])('DayCard Mealie linking (compact=%s)', (compactView
     expect(document.querySelector('[contenteditable]')).toBeNull()
   })
 
+  it('Unlink keeps escaped text escaped and leaves other lines as stored', () => {
+    const onNotesChange = vi.fn()
+    const odd = { id: 'e5', slug: 'a-b', name: 'A <b>' }
+    render(
+      <DayCard
+        day={day(`x &lt;i&gt; y<div>${linkHtml(odd, URL)}</div>`)}
+        isToday={false}
+        onNotesChange={onNotesChange}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: false, recipes: [], publicUrl: '' }}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink' }))
+    expect(onNotesChange).toHaveBeenCalledWith('x &lt;i&gt; y<div>A &lt;b&gt;</div>')
+  })
+
   it('never renders suggestions when the setting is off', () => {
     render(
       <DayCard
