@@ -22,6 +22,8 @@ vi.mock('../../api/client', () => ({
   putItemDefault: vi.fn(() => Promise.resolve()),
   toggleItemized: vi.fn(() => Promise.resolve({})),
   setItemizeAttribution: vi.fn(),
+  createGrocerySection: vi.fn(),
+  deleteGrocerySection: vi.fn(),
 }));
 
 vi.mock('../../db', () => ({
@@ -63,6 +65,8 @@ import {
   editGroceryItem as editGroceryItemAPI,
   toggleItemized as toggleItemizedAPI,
   setItemizeAttribution as setItemizeAttributionAPI,
+  createGrocerySection as createGrocerySectionAPI,
+  deleteGrocerySection as deleteGrocerySectionAPI,
 } from '../../api/client';
 import { queueChange, saveLocalGroceryItem, saveLocalGroceryItems, deleteLocalGroceryItem } from '../../db';
 import { useOnlineStatus } from '../useOnlineStatus';
@@ -73,6 +77,8 @@ const mockDeleteAPI = vi.mocked(deleteGroceryItemAPI);
 const mockEditAPI = vi.mocked(editGroceryItemAPI);
 const mockToggleItemized = vi.mocked(toggleItemizedAPI);
 const mockAttribution = vi.mocked(setItemizeAttributionAPI);
+const mockCreateSection = vi.mocked(createGrocerySectionAPI);
+const mockDeleteSection = vi.mocked(deleteGrocerySectionAPI);
 const mockQueueChange = vi.mocked(queueChange);
 const mockSaveItem = vi.mocked(saveLocalGroceryItem);
 const mockSaveItems = vi.mocked(saveLocalGroceryItems);
@@ -367,5 +373,64 @@ describe('useGroceryList itemize undo/redo', () => {
     const cached = mockSaveItems.mock.calls.at(-1)?.[0] ?? [];
     expect(cached.find(i => i.id === 'lime')?.recipes).toEqual([tacos]);
     expect(cached.find(i => i.id === 'shallot')).toBeUndefined();
+  });
+
+  describe('when the itemize created a section', () => {
+    const withSection: ItemizeResult = { ...result, created_sections: ['s2'] };
+
+    async function itemizedWithSection() {
+      const hook = renderHook(() => useGroceryList());
+      await waitFor(() => expect(hook.result.current.loading).toBe(false));
+      await act(async () => { await hook.result.current.applyItemize(withSection); });
+      return hook;
+    }
+
+    it('undo removes the emptied section; redo creates it again for the row', async () => {
+      const { result: hook } = await itemizedWithSection();
+      mockAttribution.mockRejectedValue(new Error('offline'));
+
+      await act(async () => { await pushActionCalls[0].undo(); });
+      expect(mockDeleteSection).toHaveBeenCalledWith('s2');
+      expect(hook.current.sections.map(s => s.id)).toEqual(['s1']);
+
+      mockCreateSection.mockResolvedValue({ id: 's3', name: 'Uncategorized', position: 1, items: [] });
+      mockAddAPI.mockResolvedValue({ ...result.sections[1].items[0], id: 'shallot-2', section_id: 's3' });
+      await act(async () => { await pushActionCalls[0].redo(); });
+      expect(mockCreateSection).toHaveBeenCalledWith('Uncategorized', 1);
+      expect(mockAddAPI).toHaveBeenCalledWith('s3', 'Shallot', '2', 'store-1');
+      expect(hook.current.sections.find(s => s.id === 's3')?.items.map(i => i.id)).toEqual(['shallot-2']);
+
+      mockDeleteSection.mockClear();
+      await act(async () => { await pushActionCalls[0].undo(); });
+      expect(mockDeleteSection).toHaveBeenCalledWith('s3');
+    });
+
+    it('offline, the section delete and create are queued', async () => {
+      const { result: hook, rerender } = await itemizedWithSection();
+      mockUseOnlineStatus.mockReturnValue(false);
+      rerender();
+
+      await act(async () => { await pushActionCalls[0].undo(); });
+      expect(mockQueueChange).toHaveBeenCalledWith('grocery-delete-section', '', { sectionId: 's2' });
+
+      await act(async () => { await pushActionCalls[0].redo(); });
+      const create = mockQueueChange.mock.calls.find(c => c[0] === 'grocery-create-section');
+      expect(create?.[2]).toMatchObject({ name: 'Uncategorized', position: 1 });
+      const tempSection = (create?.[2] as { tempId: string }).tempId;
+      const add = mockQueueChange.mock.calls.find(c => c[0] === 'grocery-add');
+      expect(add?.[2]).toMatchObject({ sectionId: tempSection });
+      expect(hook.current.sections.find(s => s.id === tempSection)?.items).toHaveLength(1);
+    });
+
+    it('undo keeps a created section that has gained other rows', async () => {
+      const { result: hook } = await itemizedWithSection();
+      mockAttribution.mockRejectedValue(new Error('offline'));
+      await act(async () => {
+        await hook.current.addItem('s2', 'Basil');
+      });
+      await act(async () => { await pushActionCalls[0].undo(); });
+      expect(mockDeleteSection).not.toHaveBeenCalled();
+      expect(hook.current.sections.map(s => s.id)).toContain('s2');
+    });
   });
 });

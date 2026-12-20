@@ -988,6 +988,8 @@ export interface ItemizeResult {
   marked: { date: string; line_index: number; was_itemized: boolean }[];
   // Names the recipe attribution this request added.
   batch: string;
+  // Sections created to hold new rows; optional for older servers.
+  created_sections?: string[];
 }
 
 // Hides (undone) or restores the recipe attribution one itemize added.

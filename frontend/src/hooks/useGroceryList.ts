@@ -2093,6 +2093,10 @@ export function useGroceryList() {
       const item = all.find(i => i.id === b.id);
       return item ? [{ id: b.id, prev: b.previous_quantity, next: item.quantity }] : [];
     });
+    const sectionsMade = (result.created_sections ?? []).flatMap(id => {
+      const s = result.sections.find(x => x.id === id);
+      return s ? [{ ref: { id }, name: s.name, position: s.position }] : [];
+    });
     const marked = result.marked ?? [];
     const flagged = marked.filter(m => !m.was_itemized);
 
@@ -2192,6 +2196,18 @@ export function useGroceryList() {
               () => queueChange('grocery-delete', '', { id }),
             );
           }
+          // A section made for these rows goes too, unless something else is in it now.
+          for (const made of [...sectionsMade].reverse()) {
+            const sectionId = resolveId(made.ref.id);
+            const section = sectionsRef.current.find(s => s.id === sectionId);
+            if (!section || section.items.length > 0) continue;
+            update(prev => prev.filter(s => s.id !== sectionId));
+            await cache(() => saveLocalGrocerySections(sectionsRef.current.map(s => ({ id: s.id, name: s.name, position: s.position }))));
+            await send(
+              async () => deleteGrocerySectionAPI(await resolveIdAsync(sectionId)),
+              () => queueChange('grocery-delete-section', '', { sectionId }),
+            );
+          }
           await setQuantities('prev');
           await setFlags(false);
           await setAttribution(true);
@@ -2201,10 +2217,39 @@ export function useGroceryList() {
         optimisticVersionRef.current++;
         pendingMutationsRef.current++;
         try {
+          for (const made of sectionsMade) {
+            const prevId = made.ref.id;
+            // Reuse a section of that name if one exists now, as itemize itself would.
+            const same = sectionsRef.current.find(s => s.name.toLowerCase() === made.name.toLowerCase());
+            if (same) {
+              remapId(prevId, same.id);
+              made.ref.id = same.id;
+              continue;
+            }
+            const tempId = generateTempId();
+            update(prev => {
+              const next = [...prev];
+              next.splice(Math.min(made.position, next.length), 0, { id: tempId, name: made.name, position: made.position, items: [] });
+              return next.map((s, i) => ({ ...s, position: i }));
+            });
+            await cache(() => saveLocalGrocerySections(sectionsRef.current.map(s => ({ id: s.id, name: s.name, position: s.position }))));
+            let newId = tempId;
+            await send(
+              async () => {
+                const sec = await createGrocerySectionAPI(made.name, made.position);
+                newId = sec.id;
+                update(prev => prev.map(s => s.id === tempId ? { ...s, id: sec.id } : s));
+                await cache(() => saveTempIdMapping(tempId, sec.id));
+              },
+              () => queueChange('grocery-create-section', '', { tempId, name: made.name, position: made.position }),
+            );
+            remapId(prevId, newId);
+            made.ref.id = newId;
+          }
           for (const c of created) {
             const prevId = c.ref.id;
             const tempId = generateTempId();
-            const restored: GroceryItem = { ...c.item, id: tempId, updated_at: new Date().toISOString() };
+            const restored: GroceryItem = { ...c.item, id: tempId, section_id: resolveId(c.item.section_id), updated_at: new Date().toISOString() };
             update(prev => prev.map(s => s.id === restored.section_id
               ? { ...s, items: [...s.items.filter(i => !i.checked), restored, ...s.items.filter(i => i.checked)] }
               : s
