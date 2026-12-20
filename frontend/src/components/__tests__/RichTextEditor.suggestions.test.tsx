@@ -1,0 +1,131 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent } from '@testing-library/react'
+import { RichTextEditor } from '../RichTextEditor'
+import { matchRecipes } from '../RecipeSuggestions'
+import { linkHtml } from '../../utils/mealieLink'
+import { installFakeSelection } from '../../test/fakeSelection'
+
+const caret = installFakeSelection()
+
+const recipes = [
+  { id: 'a1', slug: 'chicken-tikka-masala', name: 'Chicken Tikka Masala' },
+  { id: 'b2', slug: 'chickpea-curry', name: 'Chickpea Curry' },
+  { id: 'd4', slug: 'tacos', name: 'Tacos' },
+]
+const URL = 'https://mealie.example'
+const suggest = (text: string) => matchRecipes(text, recipes)
+const linkRecipe = (r: typeof recipes[number]) => linkHtml(r, URL)
+
+function getEditor() {
+  return document.querySelector('[contenteditable]') as HTMLElement
+}
+
+// Puts the caret at the end of `node` (a text node) and fires input, as typing would.
+function typeInto(editor: HTMLElement, node: Text, data: string) {
+  node.data = data
+  caret.caretAt(node, data.length)
+  fireEvent.input(editor)
+}
+
+function setup(value: string, extra: Partial<React.ComponentProps<typeof RichTextEditor>> = {}) {
+  const onChange = vi.fn()
+  render(
+    <RichTextEditor value={value} onChange={onChange} onBlur={vi.fn()} suggest={suggest} linkRecipe={linkRecipe} {...extra} />
+  )
+  const editor = getEditor()
+  editor.focus()
+  return { editor, onChange }
+}
+
+describe('RichTextEditor recipe suggestions', () => {
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('suggests from the caret line only', () => {
+    const { editor } = setup('Pizza<div>x</div>')
+    typeInto(editor, editor.querySelector('div')!.firstChild as Text, 'chick tik')
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Chicken Tikka Masala'])
+  })
+
+  it('picking writes the link into the current line only', () => {
+    const { editor, onChange } = setup('Pizza<div>x</div><div>Salad</div>')
+    typeInto(editor, editor.querySelectorAll('div')[0].firstChild as Text, 'chick')
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Chicken Tikka Masala' }))
+    const html = onChange.mock.calls.at(-1)![0] as string
+    expect(html).toBe(`Pizza<div>${linkHtml(recipes[0], URL)}</div><div>Salad</div>`)
+    expect(screen.queryByRole('listbox')).toBeNull()
+    // Caret lands after the link, not inside it.
+    expect(caret.range!.startContainer).toBe(editor.querySelector('div'))
+    expect(caret.range!.startOffset).toBe(1)
+  })
+
+  it('picking on a top-level line stops at the next <br> or block', () => {
+    const { editor, onChange } = setup('ta<br>Soup<div>Salad</div>')
+    typeInto(editor, editor.firstChild as Text, 'taco')
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Tacos' }))
+    expect(onChange.mock.calls.at(-1)![0]).toBe(`${linkHtml(recipes[2], URL)}<br>Soup<div>Salad</div>`)
+  })
+
+  it('picking on an already-linked line replaces its link', () => {
+    const { editor, onChange } = setup(`Pizza<div>${linkHtml(recipes[2], URL)}</div>`)
+    typeInto(editor, editor.querySelector('a')!.firstChild as Text, 'Chickp')
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Chickpea Curry' }))
+    const html = onChange.mock.calls.at(-1)![0] as string
+    expect(html).toBe(`Pizza<div>${linkHtml(recipes[1], URL)}</div>`)
+    expect(html).not.toContain('mr-d4')
+  })
+
+  it('does not suggest the recipe the line already links to', () => {
+    const { editor } = setup(`${linkHtml(recipes[0], URL)}`)
+    typeInto(editor, editor.querySelector('a')!.firstChild as Text, 'Chicken Tikka Masala')
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('typing inside a linked line keeps the anchor', () => {
+    const { editor, onChange } = setup(`Pizza<div>${linkHtml(recipes[2], URL)}</div>`)
+    typeInto(editor, editor.querySelector('a')!.firstChild as Text, 'Tacos al pastor')
+    const html = onChange.mock.calls.at(-1)![0] as string
+    expect(html).toContain('class="mealie-recipe mr-d4"')
+    expect(html).toContain('>Tacos al pastor</a>')
+  })
+
+  it('arrow keys highlight and Enter picks', () => {
+    const { editor, onChange } = setup('x')
+    typeInto(editor, editor.firstChild as Text, 'chick')
+    expect(fireEvent.keyDown(editor, { key: 'ArrowDown' })).toBe(false)
+    expect(fireEvent.keyDown(editor, { key: 'ArrowDown' })).toBe(false)
+    expect(screen.getByRole('option', { name: 'Chickpea Curry' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(editor, { key: 'ArrowUp' })
+    expect(fireEvent.keyDown(editor, { key: 'Enter' })).toBe(false)
+    expect(onChange.mock.calls.at(-1)![0]).toBe(linkHtml(recipes[0], URL))
+  })
+
+  it('Enter without a highlighted suggestion keeps the normal newline', () => {
+    const { editor, onChange } = setup('x')
+    typeInto(editor, editor.firstChild as Text, 'chick')
+    onChange.mockClear()
+    expect(fireEvent.keyDown(editor, { key: 'Enter' })).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('Escape closes the suggestions', () => {
+    const { editor } = setup('x')
+    typeInto(editor, editor.firstChild as Text, 'chick')
+    fireEvent.keyDown(editor, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('shows nothing during IME composition', () => {
+    const { editor } = setup('x')
+    fireEvent.compositionStart(editor)
+    typeInto(editor, editor.firstChild as Text, 'chick')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    fireEvent.compositionEnd(editor)
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+  })
+
+  it('shows nothing without a suggest prop', () => {
+    const { editor } = setup('x', { suggest: undefined })
+    typeInto(editor, editor.firstChild as Text, 'chick')
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+})

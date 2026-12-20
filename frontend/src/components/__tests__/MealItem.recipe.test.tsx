@@ -1,0 +1,73 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent } from '@testing-library/react'
+import { MealItem } from '../MealItem'
+import { linkHtml } from '../../utils/mealieLink'
+
+const tacos = { id: 'd4', slug: 'tacos', name: 'Tacos' }
+
+describe('MealItem recipe link', () => {
+  const props = {
+    itemized: false,
+    onToggle: vi.fn(),
+    onTextClick: vi.fn(),
+    showHeader: false,
+    showItemizedColumn: false,
+  }
+
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('shows no indicator on a plain line', () => {
+    render(<MealItem {...props} html="Tacos" />)
+    expect(screen.queryByRole('button', { name: 'Recipe link' })).toBeNull()
+  })
+
+  it('opens a menu with Open in Mealie and Unlink without editing the line', () => {
+    const parentClick = vi.fn()
+    const onUnlinkRecipe = vi.fn()
+    render(
+      <div onClick={parentClick}>
+        <MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={onUnlinkRecipe} />
+      </div>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
+    expect(props.onTextClick).not.toHaveBeenCalled()
+    expect(parentClick).not.toHaveBeenCalled()
+
+    const open = screen.getByRole('menuitem', { name: 'Open in Mealie' })
+    expect(open).toHaveAttribute('href', 'https://mealie.example/g/home/r/tacos')
+    expect(open).toHaveAttribute('target', '_blank')
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink' }))
+    expect(onUnlinkRecipe).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('prefers the given recipe URL for Open in Mealie', () => {
+    render(<MealItem {...props} html={linkHtml(tacos, '')} recipeUrl="https://m.example/g/home/r/tacos" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
+    expect(screen.getByRole('menuitem', { name: 'Open in Mealie' })).toHaveAttribute('href', 'https://m.example/g/home/r/tacos')
+  })
+
+  it('omits Open in Mealie when there is no URL', () => {
+    render(<MealItem {...props} html={linkHtml(tacos, '')} onUnlinkRecipe={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
+    expect(screen.queryByRole('menuitem', { name: 'Open in Mealie' })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: 'Unlink' })).toBeInTheDocument()
+  })
+
+  it('clicking the linked text with a URL behaves as a link, not an edit', () => {
+    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} />)
+    // Stops the test DOM from actually navigating.
+    const block = (e: Event) => e.preventDefault()
+    document.addEventListener('click', block)
+    fireEvent.click(screen.getByText('Tacos'))
+    document.removeEventListener('click', block)
+    expect(props.onTextClick).not.toHaveBeenCalled()
+  })
+
+  it('clicking linked text with no URL edits the line', () => {
+    render(<MealItem {...props} html={linkHtml(tacos, '')} />)
+    fireEvent.click(screen.getByText('Tacos'))
+    expect(props.onTextClick).toHaveBeenCalledTimes(1)
+  })
+})

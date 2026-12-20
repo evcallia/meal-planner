@@ -14,11 +14,17 @@ const MARKER = /(?:^|\s)mealie-recipe(?:\s|$)/;
 const ID_TOKEN = /(?:^|\s)mr-([A-Za-z0-9-]+)(?=\s|$)/;
 const SAFE_ID = /^[A-Za-z0-9-]+$/;
 
-export function linkHtml(r: MealieRecipe, publicUrl: string): string {
+// Recipe page in Mealie, or '' without a public URL.
+export function recipeUrl(r: MealieRecipe, publicUrl: string): string {
   const base = publicUrl.replace(/\/+$/, '');
-  const href = base ? ` href="${escapeAttr(`${base}/g/home/r/${encodeURIComponent(r.slug)}`)}"` : '';
+  return base ? `${base}/g/home/r/${encodeURIComponent(r.slug)}` : '';
+}
+
+export function linkHtml(r: MealieRecipe, publicUrl: string): string {
+  const url = recipeUrl(r, publicUrl);
+  const href = url ? ` href="${escapeAttr(url)}"` : '';
   const idClass = SAFE_ID.test(r.id) ? ` mr-${r.id}` : '';
-  const target = base ? ' target="_blank" rel="noopener"' : '';
+  const target = url ? ' target="_blank" rel="noopener"' : '';
   return `<a${href} class="mealie-recipe${idClass}"${target}>${escapeHtml(r.name)}</a>`;
 }
 

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarEvent, DayData } from '../types';
-import { DayCard } from './DayCard';
+import { DayCard, type MealieLinking } from './DayCard';
 import { getDays, getEvents, updateNotes, toggleItemized, hideCalendarEvent, unhideCalendarEvent, getHiddenCalendarEvents } from '../api/client';
 import {
   saveLocalNote,
@@ -151,6 +151,7 @@ interface CalendarViewProps {
   holidayColor?: string;
   calendarColor?: string;
   editHighlightColor?: string;
+  mealie?: MealieLinking;
 }
 
 // Track which date ranges have finished loading events
@@ -158,7 +159,7 @@ type EventsLoadState = 'loading' | 'loaded' | 'error';
 
 let _liveDaysDispatch: React.Dispatch<React.SetStateAction<DayData[]>> | null = null;
 
-export function CalendarView({ onTodayRefReady, showItemizedColumn = true, compactView = false, showAllEvents = false, showHolidays = true, holidayColor = 'red', calendarColor = 'amber', editHighlightColor = 'emerald' }: CalendarViewProps) {
+export function CalendarView({ onTodayRefReady, showItemizedColumn = true, compactView = false, showAllEvents = false, showHolidays = true, holidayColor = 'red', calendarColor = 'amber', editHighlightColor = 'emerald', mealie }: CalendarViewProps) {
   // days = what's displayed in the UI
   const [days, _setDays] = useState<DayData[]>([]);
   _liveDaysDispatch = _setDays;
@@ -1536,6 +1537,7 @@ export function CalendarView({ onTodayRefReady, showItemizedColumn = true, compa
             holidayColor={holidayColor}
             calendarColor={calendarColor}
             editHighlightColor={editHighlightColor}
+            mealie={mealie}
           />
         </div>
       ))}

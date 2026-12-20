@@ -1,5 +1,7 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { autoLinkUrls } from '../utils/autolink';
+import { lineRecipeId } from '../utils/mealieLink';
 import { decodeHtmlEntities } from '../utils/html';
 import { sanitizeHtml } from '../utils/sanitize';
 
@@ -15,6 +17,9 @@ interface MealItemProps {
   compact?: boolean;
   bgClass?: string;
   dragHandleMouseDown?: (e: React.MouseEvent) => void;
+  // Mealie link: Open in Mealie uses recipeUrl, else the link's own href.
+  recipeUrl?: string;
+  onUnlinkRecipe?: () => void;
 }
 
 const SWIPE_THRESHOLD = 50;
@@ -32,9 +37,39 @@ export function MealItem({
   compact = false,
   bgClass = 'bg-transparent',
   dragHandleMouseDown,
+  recipeUrl,
+  onUnlinkRecipe,
 }: MealItemProps) {
   const decodedHtml = decodeHtmlEntities(html);
   const linkedHtml = sanitizeHtml(autoLinkUrls(decodedHtml));
+  const hasRecipe = lineRecipeId(decodedHtml) !== null;
+  const textRef = useRef<HTMLSpanElement>(null);
+  const recipeMenuRef = useRef<HTMLDivElement>(null);
+  const [recipeMenu, setRecipeMenu] = useState<{ top: number; right: number; href: string | null } | null>(null);
+
+  const openRecipeMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const href = recipeUrl || textRef.current?.querySelector('a.mealie-recipe[href]')?.getAttribute('href') || null;
+    setRecipeMenu(m => (m ? null : { top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right), href }));
+  };
+
+  useEffect(() => {
+    if (!recipeMenu) return;
+    const close = (e: Event) => {
+      if (!recipeMenuRef.current?.contains(e.target as Node)) setRecipeMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setRecipeMenu(null); };
+    const onScroll = () => setRecipeMenu(null);
+    window.addEventListener('pointerdown', close, true);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('pointerdown', close, true);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [recipeMenu]);
   const dragRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; timeout: ReturnType<typeof setTimeout> | null }>({
     x: 0,
@@ -174,8 +209,10 @@ export function MealItem({
           </div>
         )}
         <span
+          ref={textRef}
           onClick={(e) => {
-            if (!(e.target as HTMLElement).closest('a')) {
+            // A recipe link without a URL isn't navigable, so it edits like plain text.
+            if (!(e.target as HTMLElement).closest('a[href]')) {
               onTextClick();
             }
           }}
@@ -183,6 +220,55 @@ export function MealItem({
           className={`text-gray-800 dark:text-gray-200 leading-snug cursor-text flex-1 min-w-0 wrap-break-word overflow-wrap-anywhere ${showHeader && showItemizedColumn ? 'mt-4' : ''} [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:break-all [&_p]:m-0`}
           dangerouslySetInnerHTML={{ __html: linkedHtml }}
         />
+        {hasRecipe && (
+          <button
+            type="button"
+            aria-label="Recipe link"
+            aria-haspopup="menu"
+            onClick={openRecipeMenu}
+            className={`shrink-0 ml-1 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 ${compact ? '' : 'mt-0.5'} ${showHeader && showItemizedColumn ? 'mt-4' : ''}`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+            </svg>
+          </button>
+        )}
+        {recipeMenu && createPortal(
+          <div
+            ref={recipeMenuRef}
+            role="menu"
+            style={{ position: 'fixed', top: recipeMenu.top, right: recipeMenu.right }}
+            className="z-60 glass-menu rounded-md py-1 min-w-[160px] text-sm shadow-lg"
+            // Portal events still bubble through the React tree to the swipe/drag handlers.
+            onClick={e => e.stopPropagation()}
+            onTouchStart={e => e.stopPropagation()}
+            onMouseDown={e => e.stopPropagation()}
+          >
+            {recipeMenu.href && (
+              <a
+                role="menuitem"
+                href={recipeMenu.href}
+                target="_blank"
+                rel="noopener"
+                onClick={() => setRecipeMenu(null)}
+                className="block px-3 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+              >
+                Open in Mealie
+              </a>
+            )}
+            {onUnlinkRecipe && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => { setRecipeMenu(null); onUnlinkRecipe(); }}
+                className="w-full text-left px-3 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+              >
+                Unlink
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
         {/* Drag handle indicator */}
         <div
           onMouseDown={dragHandleMouseDown}

@@ -1,0 +1,139 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+
+vi.mock('../../api/client', () => ({
+  getMealieStatus: vi.fn(),
+  listMealieRecipes: vi.fn(),
+  syncMealieRecipes: vi.fn(),
+}))
+vi.mock('../../hooks/useOnlineStatus', () => ({
+  useOnlineStatus: vi.fn(() => true),
+}))
+
+import { DayCard } from '../DayCard'
+import type { DayData } from '../../types'
+import { linkHtml } from '../../utils/mealieLink'
+import { installFakeSelection } from '../../test/fakeSelection'
+
+const caret = installFakeSelection()
+import { useMealie, MEALIE_AVAILABLE_KEY, MEALIE_RECIPES_KEY, MEALIE_URL_KEY } from '../../hooks/useMealie'
+import { getMealieStatus, listMealieRecipes, syncMealieRecipes } from '../../api/client'
+
+const recipes = [
+  { id: 'a1', slug: 'chicken-tikka-masala', name: 'Chicken Tikka Masala' },
+  { id: 'd4', slug: 'tacos', name: 'Tacos' },
+]
+const URL = 'https://mealie.example'
+
+function day(notes: string): DayData {
+  return {
+    date: '2024-02-15',
+    meal_note: { id: 'n1', date: '2024-02-15', notes, items: [] },
+    events: [],
+  }
+}
+
+function typeAtEnd(editor: HTMLElement, node: Text, data: string) {
+  node.data = data
+  caret.caretAt(node, data.length)
+  fireEvent.input(editor)
+}
+
+function openEditor(text: string) {
+  fireEvent.click(screen.getByText(text))
+  return document.querySelector('[contenteditable]') as HTMLElement
+}
+
+describe.each([false, true])('DayCard Mealie linking (compact=%s)', (compactView) => {
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('Unlink keeps the text and saves through onNotesChange', () => {
+    const onNotesChange = vi.fn()
+    render(
+      <DayCard
+        day={day(`Pizza<div>${linkHtml(recipes[1], URL)} night</div>`)}
+        isToday={false}
+        onNotesChange={onNotesChange}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: false, recipes: [], publicUrl: '' }}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink' }))
+    expect(onNotesChange).toHaveBeenCalledWith('Pizza<div>Tacos night</div>')
+    expect(screen.queryByRole('button', { name: 'Recipe link' })).toBeNull()
+    expect(document.querySelector('[contenteditable]')).toBeNull()
+  })
+
+  it('never renders suggestions when the setting is off', () => {
+    render(
+      <DayCard
+        day={day('Pizza')}
+        isToday={false}
+        onNotesChange={vi.fn()}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: false, recipes, publicUrl: URL }}
+      />
+    )
+    const editor = openEditor('Pizza')
+    typeAtEnd(editor, editor.firstChild as Text, 'chick')
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('links a picked suggestion with the public URL', async () => {
+    const onNotesChange = vi.fn()
+    render(
+      <DayCard
+        day={day('Pizza')}
+        isToday={false}
+        onNotesChange={onNotesChange}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: true, recipes, publicUrl: URL }}
+      />
+    )
+    const editor = openEditor('Pizza')
+    typeAtEnd(editor, editor.firstChild as Text, 'chick')
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Chicken Tikka Masala' }))
+    fireEvent.blur(editor)
+    expect(onNotesChange).toHaveBeenCalledWith(linkHtml(recipes[0], URL))
+  })
+})
+
+describe('DayCard suggestions from the cached recipe list', () => {
+  function Harness() {
+    const m = useMealie(true, true)
+    return (
+      <DayCard
+        day={day('Pizza')}
+        isToday={false}
+        onNotesChange={vi.fn()}
+        onToggleItemized={vi.fn()}
+        mealie={{ suggest: m.available === true, recipes: m.recipes, publicUrl: m.publicUrl }}
+      />
+    )
+  }
+
+  it('renders suggestions with the network failing, without fetching while typing', async () => {
+    const store: Record<string, string> = {
+      [MEALIE_AVAILABLE_KEY]: 'true',
+      [MEALIE_URL_KEY]: URL,
+      [MEALIE_RECIPES_KEY]: JSON.stringify(recipes),
+    }
+    vi.mocked(localStorage.getItem).mockImplementation((k: string) => store[k] ?? null)
+    vi.mocked(getMealieStatus).mockRejectedValue(new Error('offline'))
+    vi.mocked(syncMealieRecipes).mockRejectedValue(new Error('offline'))
+    vi.mocked(listMealieRecipes).mockRejectedValue(new Error('offline'))
+
+    render(<Harness />)
+    await waitFor(() => expect(syncMealieRecipes).toHaveBeenCalled())
+    const calls = [getMealieStatus, syncMealieRecipes, listMealieRecipes].map(f => vi.mocked(f).mock.calls.length)
+
+    const editor = openEditor('Pizza')
+    typeAtEnd(editor, editor.firstChild as Text, 'tac')
+    expect(screen.getByRole('option', { name: 'Tacos' })).toBeInTheDocument()
+    expect([getMealieStatus, syncMealieRecipes, listMealieRecipes].map(f => vi.mocked(f).mock.calls.length)).toEqual(calls)
+  })
+})

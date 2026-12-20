@@ -1,5 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { DayData } from '../types';
+import type { MealieRecipe } from '../api/client';
+import { linkHtml, lineRecipeId, recipeUrl, unlinkLine } from '../utils/mealieLink';
+import { matchRecipes } from './RecipeSuggestions';
 import { MealItem } from './MealItem';
 import { decodeHtmlEntities } from '../utils/html';
 import { exitEditAnchored } from '../utils/exitEditAnchored';
@@ -29,6 +32,15 @@ interface DayCardProps {
   holidayColor?: string;
   calendarColor?: string;
   editHighlightColor?: string;
+  mealie?: MealieLinking;
+}
+
+// suggest: offer recipes while typing (setting on and Mealie available).
+// Links and Unlink are shown regardless.
+export interface MealieLinking {
+  suggest: boolean;
+  recipes: MealieRecipe[];
+  publicUrl: string;
 }
 
 function formatTime(isoString: string): string {
@@ -84,6 +96,12 @@ function splitHtmlLines(html: string): string[] {
   });
 }
 
+// Same shape CalendarView writes when it rewrites lines.
+function joinHtmlLines(lines: string[]): string {
+  if (lines.length <= 1) return lines[0] ?? '';
+  return lines.map((line, i) => i === 0 ? line : `<div>${line}</div>`).join('');
+}
+
 const AUTOSAVE_DEBOUNCE_MS = 1500;
 
 const LONG_PRESS_MS = 350;
@@ -132,6 +150,7 @@ export function DayCard({
   holidayColor = 'red',
   calendarColor = 'amber',
   editHighlightColor = 'emerald',
+  mealie,
 }: DayCardProps) {
   const normalizeNotes = (value?: string | null) => decodeHtmlEntities(value ?? '');
   const editHighlight = getEditHighlight(editHighlightColor);
@@ -181,6 +200,29 @@ export function DayCard({
 
   // Parse lines for display (now handles HTML)
   const lines = splitHtmlLines(notes);
+
+  const suggestOn = mealie?.suggest === true;
+  const mealieRecipes = mealie?.recipes;
+  const suggestRecipes = useMemo(
+    () => (suggestOn && mealieRecipes ? (text: string) => matchRecipes(text, mealieRecipes) : undefined),
+    [suggestOn, mealieRecipes]
+  );
+  const mealiePublicUrl = mealie?.publicUrl ?? '';
+  const linkRecipe = useCallback((r: MealieRecipe) => linkHtml(r, mealiePublicUrl), [mealiePublicUrl]);
+
+  // Current Mealie URL for a linked line, when the recipe is in the synced list.
+  const recipeUrlFor = (line: string): string | undefined => {
+    const id = lineRecipeId(line);
+    const r = id ? mealieRecipes?.find(x => x.id === id) : undefined;
+    return (r && recipeUrl(r, mealiePublicUrl)) || undefined;
+  };
+
+  const unlinkMealLine = (index: number) => {
+    const next = joinHtmlLines(lines.map((l, i) => (i === index ? unlinkLine(l) : l)));
+    if (next === notes) return;
+    setNotes(next);
+    onNotesChange(next);
+  };
 
   // Drag reorder for meal lines
   const mealContainerRef = useRef<HTMLDivElement>(null);
@@ -559,6 +601,8 @@ export function DayCard({
                   onBlur={handleBlur}
                   placeholder="Add meals..."
                   autoFocus={true}
+                  suggest={suggestRecipes}
+                  linkRecipe={linkRecipe}
                 />
               </div>
             ) : collapseHeight !== null ? (
@@ -626,6 +670,8 @@ export function DayCard({
                                 showItemizedColumn={false}
                                 compact={true}
                                 dragHandleMouseDown={getMealHandleMouseDown(i)}
+                                recipeUrl={recipeUrlFor(line)}
+                                onUnlinkRecipe={() => unlinkMealLine(i)}
                               />
                             </div>
                           </div>
@@ -785,6 +831,8 @@ export function DayCard({
                 onBlur={handleBlur}
                 placeholder="Add meals for this day..."
                 autoFocus={true}
+                suggest={suggestRecipes}
+                linkRecipe={linkRecipe}
               />
               {saveStatus !== 'idle' && (
                 <div className="text-xs text-gray-400 dark:text-gray-500 mt-2">
@@ -832,6 +880,8 @@ export function DayCard({
                           showHeader={i === 0}
                           showItemizedColumn={showItemizedColumn}
                           dragHandleMouseDown={getMealHandleMouseDown(i)}
+                          recipeUrl={recipeUrlFor(line)}
+                          onUnlinkRecipe={() => unlinkMealLine(i)}
                         />
                         {showInsertAfter && <div className="h-0.5 bg-blue-500 rounded-sm" />}
                       </div>
