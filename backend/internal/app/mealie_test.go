@@ -136,8 +136,35 @@ func TestSyncErrorKeepsRows(t *testing.T) {
 		t.Fatalf("rows = %v", got)
 	}
 	f.err = nil
+	f.recipes = []mealie.RecipeSummary{{ID: "a", Slug: "tacos", Name: "Tacos"}}
 	if o := ta.POST("/api/mealie/recipes/sync", nil).Obj(); o["synced"] != true {
 		t.Fatalf("failed sync must not start the throttle: %v", o)
+	}
+}
+
+func TestSyncEmptyListKeepsRows(t *testing.T) {
+	ta := newTestApp(t)
+	f := &fakeMealie{recipes: []mealie.RecipeSummary{}}
+	enableMealie(t, ta, f)
+	ta.App.DB.Create(&models.MealieRecipe{ID: "old", Slug: "old", Name: "Old"})
+	o := ta.POST("/api/mealie/recipes/sync", nil).Obj()
+	if o["synced"] != false {
+		t.Fatalf("body = %v", o)
+	}
+	if got := mealieNames(t, ta); len(got) != 1 || got[0] != "Old" {
+		t.Fatalf("rows = %v", got)
+	}
+	f.recipes = []mealie.RecipeSummary{{ID: "a", Slug: "tacos", Name: "Tacos"}}
+	if o := ta.POST("/api/mealie/recipes/sync", nil).Obj(); o["synced"] != true {
+		t.Fatalf("an empty result must not start the throttle: %v", o)
+	}
+}
+
+func TestSyncEmptyListOnEmptyTable(t *testing.T) {
+	ta := newTestApp(t)
+	enableMealie(t, ta, &fakeMealie{recipes: []mealie.RecipeSummary{}})
+	if o := ta.POST("/api/mealie/recipes/sync", nil).Obj(); o["synced"] != true || o["count"] != float64(0) {
+		t.Fatalf("body = %v", o)
 	}
 }
 

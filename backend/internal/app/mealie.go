@@ -96,6 +96,20 @@ func (a *App) handleMealieSync(w http.ResponseWriter, r *http.Request, _ *sessio
 		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
 		return
 	}
+	// An empty answer over a filled table is kept: a token or permission change
+	// would otherwise unlink every meal line.
+	if len(list) == 0 {
+		var n int64
+		if err := a.DB.Model(&models.MealieRecipe{}).Count(&n).Error; err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		if n > 0 {
+			log.Printf("mealie: sync returned no recipes; keeping %d stored", n)
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"synced": false, "count": 0})
+			return
+		}
+	}
 	at := a.now()
 	rows := make([]models.MealieRecipe, 0, len(list))
 	seen := make(map[string]bool, len(list))
