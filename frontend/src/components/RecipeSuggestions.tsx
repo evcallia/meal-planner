@@ -34,18 +34,22 @@ interface RecipeSuggestionsProps {
 const GAP = 4;
 const MIN_HEIGHT = 120;
 
-interface Placement { left: number; width: number; top?: number; bottom?: number; maxHeight: number }
+interface Placement { left: number; width: number; top: number; above: boolean; maxHeight: number }
 
 // Under the anchor; above it when the visible space below is too short.
+// Above is top + translate, not bottom: bottom would depend on window.innerHeight,
+// which the iOS keyboard leaves out of step with the visual viewport.
 function place(anchor: HTMLElement): Placement {
   const r = anchor.getBoundingClientRect();
   const vv = window.visualViewport;
+  const viewTop = vv ? vv.offsetTop : 0;
   const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
   const below = viewBottom - r.bottom - 2 * GAP;
-  if (below >= MIN_HEIGHT || below >= r.top) {
-    return { left: r.left, width: r.width, top: r.bottom + GAP, maxHeight: Math.max(below, 0) };
+  const aboveSpace = r.top - viewTop - 2 * GAP;
+  if (below >= MIN_HEIGHT || below >= aboveSpace) {
+    return { left: r.left, width: r.width, top: r.bottom + GAP, above: false, maxHeight: Math.max(below, 0) };
   }
-  return { left: r.left, width: r.width, bottom: window.innerHeight - r.top + GAP, maxHeight: r.top - 2 * GAP };
+  return { left: r.left, width: r.width, top: r.top - GAP, above: true, maxHeight: aboveSpace };
 }
 
 // Portaled and fixed: the day card's backdrop-filter is a stacking context,
@@ -73,7 +77,7 @@ export function RecipeSuggestions({ recipes, active, onPick, anchor }: RecipeSug
     <ul
       role="listbox"
       aria-label="Mealie recipes"
-      style={{ position: 'fixed', left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight }}
+      style={{ position: 'fixed', left: pos.left, width: pos.width, top: pos.top, transform: pos.above ? 'translateY(-100%)' : undefined, maxHeight: pos.maxHeight }}
       className="z-40 overflow-y-auto rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg text-sm"
     >
       {recipes.map((r, i) => (

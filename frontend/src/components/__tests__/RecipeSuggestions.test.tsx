@@ -67,4 +67,22 @@ describe('RecipeSuggestions', () => {
     // The Today button is z-20 and the bottom nav z-30.
     expect(list.className).toMatch(/\bz-40\b/)
   })
+
+  it('above the anchor, measures against the visual viewport only', () => {
+    vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { offsetTop: 50, height: 400 }))
+    vi.stubGlobal('innerHeight', 900)
+    try {
+      const anchor = document.createElement('div')
+      document.body.appendChild(anchor)
+      anchor.getBoundingClientRect = () => ({ top: 300, bottom: 340, left: 20, right: 320, width: 300, height: 40, x: 20, y: 300, toJSON() {} })
+      render(<RecipeSuggestions recipes={recipes.slice(0, 2)} active={-1} onPick={vi.fn()} anchor={anchor} />)
+      const list = screen.getByRole('listbox')
+      expect(list.style.bottom).toBe('')
+      expect(list.style.top).toBe('296px')
+      expect(list.style.transform).toBe('translateY(-100%)')
+      expect(list.style.maxHeight).toBe('242px')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
