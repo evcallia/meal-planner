@@ -219,7 +219,7 @@ func main() {
 		} else if application.RecipeImports != nil {
 			riProc := &processor.Processor{
 				Store:          recipeimport.Store{Root: settings.RecipeImportDir},
-				Mealie:         mealie.New(settings.MealieURL, settings.MealieToken, settings.SablierURL, &http.Client{Timeout: 60 * time.Second}),
+				Mealie:         mealie.New(settings.MealieURL, settings.MealieToken, nil),
 				PublicURL:      settings.MealiePublicURL,
 				Interval:       3 * time.Second,
 				MaxMealieTries: 5,

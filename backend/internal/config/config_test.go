@@ -303,22 +303,25 @@ func TestEnvVarsWinOverDotEnv(t *testing.T) {
 }
 
 func TestRecipeImportSettings(t *testing.T) {
-	for _, k := range []string{"MEALIE_URL", "MEALIE_API_TOKEN", "MEALIE_PUBLIC_URL", "SABLIER_URL", "RECIPE_IMPORT_DIR"} {
+	for _, k := range []string{"MEALIE_URL", "MEALIE_API_TOKEN", "MEALIE_PUBLIC_URL", "RECIPE_IMPORT_DIR"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
 	s := Load(filepath.Join(t.TempDir(), "does-not-exist.env"))
-	if s.MealiePublicURL != "https://recipes.evancallia.com" || s.MealieURL != "" || s.RecipeImportDir != "" {
+	if s.MealiePublicURL != "" || s.MealieURL != "" || s.RecipeImportDir != "" {
 		t.Fatalf("defaults wrong: %+v", s)
+	}
+	t.Setenv("MEALIE_URL", "https://mealie.example")
+	if s = Load(filepath.Join(t.TempDir(), "does-not-exist.env")); s.MealiePublicURL != "https://mealie.example" {
+		t.Fatalf("public URL should default to MEALIE_URL, got %q", s.MealiePublicURL)
 	}
 	t.Setenv("MEALIE_URL", "http://mealie:9000")
 	t.Setenv("MEALIE_API_TOKEN", "tok")
 	t.Setenv("MEALIE_PUBLIC_URL", "https://r.example")
-	t.Setenv("SABLIER_URL", "http://sablier:10000")
 	t.Setenv("RECIPE_IMPORT_DIR", "/imports")
 	s = Load(filepath.Join(t.TempDir(), "does-not-exist.env"))
 	if s.MealieURL != "http://mealie:9000" || s.MealieToken != "tok" || s.MealiePublicURL != "https://r.example" ||
-		s.SablierURL != "http://sablier:10000" || s.RecipeImportDir != "/imports" {
+		s.RecipeImportDir != "/imports" {
 		t.Fatalf("env not read: %+v", s)
 	}
 }

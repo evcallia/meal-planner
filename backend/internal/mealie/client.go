@@ -1,5 +1,4 @@
-// Package mealie is a minimal client for the Mealie REST API (v3) plus the
-// Sablier wake call that precedes it.
+// Package mealie is a minimal client for the Mealie REST API (v3).
 package mealie
 
 import (
@@ -26,7 +25,6 @@ type Organizer map[string]any
 
 // Mealie is the surface the import processor depends on.
 type Mealie interface {
-	Wake(ctx context.Context) error
 	NameExists(ctx context.Context, name string) (bool, error)
 	CreateEmpty(ctx context.Context, name string) (string, error)
 	UpdateRecipe(ctx context.Context, slug string, r recipeimport.MealieRecipe) error
@@ -40,25 +38,23 @@ type Mealie interface {
 var _ Mealie = (*Client)(nil)
 
 const (
-	wakeTimeout     = 60 * time.Second
-	requestTimeout  = 60 * time.Second // whole request, upload included
+	requestTimeout  = 2 * time.Minute // whole request, upload included; covers a proxy waking Mealie
 	maxResponseSize = 16 << 20
 )
 
 type Client struct {
-	base, token, sablier string
-	hc                   *http.Client
+	base, token string
+	hc          *http.Client
 }
 
-func New(baseURL, token, sablierURL string, hc *http.Client) *Client {
+func New(baseURL, token string, hc *http.Client) *Client {
 	if hc == nil {
 		hc = &http.Client{Timeout: requestTimeout}
 	}
 	return &Client{
-		base:    strings.TrimRight(baseURL, "/"),
-		token:   token,
-		sablier: strings.TrimRight(sablierURL, "/"),
-		hc:      hc,
+		base:  strings.TrimRight(baseURL, "/"),
+		token: token,
+		hc:    hc,
 	}
 }
 
@@ -67,32 +63,8 @@ func RecipeURL(publicURL, slug string) string {
 	return strings.TrimRight(publicURL, "/") + "/g/home/r/" + slug
 }
 
-// Wake blocks until Sablier reports the mealie group started.
-func (c *Client) Wake(ctx context.Context) error {
-	if c.sablier == "" {
-		return nil // no Sablier in front of Mealie
-	}
-	ctx, cancel := context.WithTimeout(ctx, wakeTimeout)
-	defer cancel()
-	u := c.sablier + "/api/strategies/blocking?group=mealie&session_duration=10m"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := c.hc.Do(req)
-	if err != nil {
-		return fmt.Errorf("sablier wake: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("sablier wake: GET /api/strategies/blocking status %d", resp.StatusCode)
-	}
-	io.Copy(io.Discard, resp.Body)
-	return nil
-}
-
 // do sends one authenticated request. When out is non-nil the response must
-// be JSON; an HTML/other 200 means Mealie is still starting behind Sablier.
+// be JSON; an HTML/other 200 is a proxy page shown while Mealie starts.
 func (c *Client) do(ctx context.Context, method, path, query, contentType string, body []byte, out any) error {
 	u := c.base + path
 	if query != "" {

@@ -168,9 +168,6 @@ func (p *Processor) createAll(ctx context.Context, j recipeimport.Job, res recip
 			slugs, err = nil, fmt.Errorf("panic: %v", r)
 		}
 	}()
-	if err := p.Mealie.Wake(ctx); err != nil {
-		return nil, err
-	}
 	images, err := p.Store.Images(j.ID)
 	if err != nil {
 		return nil, err

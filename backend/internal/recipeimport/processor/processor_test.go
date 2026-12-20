@@ -36,7 +36,6 @@ func newFake() *fakeMealie {
 
 func (f *fakeMealie) log(s string) { f.mu.Lock(); f.calls = append(f.calls, s); f.mu.Unlock() }
 
-func (f *fakeMealie) Wake(context.Context) error { f.log("wake"); return nil }
 func (f *fakeMealie) NameExists(_ context.Context, n string) (bool, error) {
 	f.log("exists")
 	return f.existing[n], nil
@@ -157,9 +156,6 @@ func TestHappyPathCreatesArchivesAndNotifies(t *testing.T) {
 	h := newHarness(t)
 	id := h.job(map[string]string{"result.json": oneRecipe})
 	h.tick()
-	if len(h.m.calls) == 0 || h.m.calls[0] != "wake" {
-		t.Fatalf("calls %v", h.m.calls)
-	}
 	if got := h.m.assets["slug-a"]; len(got) != 2 || got[0] != "page-1" || got[1] != "page-2" {
 		t.Fatalf("assets %v", got)
 	}

@@ -88,11 +88,10 @@ type Settings struct {
 	MetricsPort string
 
 	// Photo recipe import. RecipeImportDir empty disables the feature.
-	// MealiePublicURL is the browser-facing base used in notification links.
+	// MealiePublicURL is the browser-facing base for recipe links; defaults to MealieURL.
 	MealieURL       string
 	MealieToken     string
 	MealiePublicURL string
-	SablierURL      string
 	RecipeImportDir string
 }
 
@@ -178,7 +177,7 @@ func (l lookup) integer(key string, def int) int {
 // Load reads settings, checking os env first then the .env file at envPath.
 func Load(envPath string) *Settings {
 	l := lookup{dotenv: loadDotEnv(envPath)}
-	return &Settings{
+	s := &Settings{
 		PostgresHost:     l.str("POSTGRES_HOST", "db"),
 		PostgresPort:     l.integer("POSTGRES_PORT", 5432),
 		PostgresDB:       l.str("POSTGRES_DB", "mealplanner"),
@@ -220,10 +219,13 @@ func Load(envPath string) *Settings {
 
 		MealieURL:       l.str("MEALIE_URL", ""),
 		MealieToken:     l.str("MEALIE_API_TOKEN", ""),
-		MealiePublicURL: l.str("MEALIE_PUBLIC_URL", "https://recipes.evancallia.com"),
-		SablierURL:      l.str("SABLIER_URL", ""),
+		MealiePublicURL: l.str("MEALIE_PUBLIC_URL", ""),
 		RecipeImportDir: l.str("RECIPE_IMPORT_DIR", ""),
 	}
+	if s.MealiePublicURL == "" {
+		s.MealiePublicURL = s.MealieURL
+	}
+	return s
 }
 
 func (s *Settings) DatabaseURL() string {

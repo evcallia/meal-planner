@@ -45,38 +45,6 @@ func js(w http.ResponseWriter, code int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func TestWakeHitsBlockingStrategy(t *testing.T) {
-	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { w.WriteHeader(200) }}
-	s := f.server(t)
-	c := New("http://unused", "tok", s.URL, s.Client())
-	if err := c.Wake(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	r := f.reqs[0]
-	if r.Path != "/api/strategies/blocking" || r.Query != "group=mealie&session_duration=10m" {
-		t.Fatalf("got %s?%s", r.Path, r.Query)
-	}
-}
-
-func TestWakeNoopWithoutSablier(t *testing.T) {
-	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { w.WriteHeader(500) }}
-	s := f.server(t)
-	if err := New(s.URL, "tok", "", s.Client()).Wake(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(f.reqs) != 0 {
-		t.Fatalf("requests made: %+v", f.reqs)
-	}
-}
-
-func TestWakeErrorStatus(t *testing.T) {
-	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { w.WriteHeader(503) }}
-	s := f.server(t)
-	if err := New("x", "tok", s.URL, s.Client()).Wake(context.Background()); err == nil || !strings.Contains(err.Error(), "503") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func organizerHandler(existing map[string][]map[string]any) func(w http.ResponseWriter, r *http.Request, b []byte) {
 	return func(w http.ResponseWriter, r *http.Request, b []byte) {
 		kind := strings.TrimPrefix(r.URL.Path, "/api/organizers/")
@@ -93,7 +61,7 @@ func organizerHandler(existing map[string][]map[string]any) func(w http.Response
 func TestEnsureTagCreatesWhenMissing(t *testing.T) {
 	f := &fake{h: organizerHandler(nil)}
 	s := f.server(t)
-	c := New(s.URL, "tok", "", s.Client())
+	c := New(s.URL, "tok", s.Client())
 	o, err := c.EnsureTag(context.Background(), "Dessert")
 	if err != nil || o["id"] != "new-Dessert" {
 		t.Fatalf("o=%v err=%v", o, err)
@@ -107,7 +75,7 @@ func TestEnsureTagSeesOrganizersChangedInMealie(t *testing.T) {
 	existing := map[string][]map[string]any{}
 	f := &fake{h: organizerHandler(existing)}
 	s := f.server(t)
-	c := New(s.URL, "tok", "", s.Client())
+	c := New(s.URL, "tok", s.Client())
 	if _, err := c.EnsureTag(context.Background(), "Dessert"); err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +89,7 @@ func TestEnsureTagSeesOrganizersChangedInMealie(t *testing.T) {
 func TestEnsureCategoryReusesExisting(t *testing.T) {
 	f := &fake{h: organizerHandler(map[string][]map[string]any{"categories": {{"id": "c1", "name": "Dinner", "slug": "dinner"}}})}
 	s := f.server(t)
-	o, err := New(s.URL, "tok", "", s.Client()).EnsureCategory(context.Background(), "dINNER")
+	o, err := New(s.URL, "tok", s.Client()).EnsureCategory(context.Background(), "dINNER")
 	if err != nil || o["id"] != "c1" {
 		t.Fatalf("o=%v err=%v", o, err)
 	}
@@ -173,7 +141,7 @@ func putBody(t *testing.T, f *fake) map[string]any {
 func TestCreateRecipeSequence(t *testing.T) {
 	f := &fake{}
 	s := recipeServer(t, f)
-	c := New(s.URL, "tok", "", s.Client())
+	c := New(s.URL, "tok", s.Client())
 	slug, err := createRecipe(c, context.Background(), recipeimport.MealieRecipe{
 		Name: "Soup", OrgURL: "Book", Source: "Book, pg. 3", Description: "d", Notes: "n", RecipeYield: "4",
 		PrepTime: "5 min", PerformTime: "10 min", TotalTime: "15 min",
@@ -233,7 +201,7 @@ func TestCreateRecipeSequence(t *testing.T) {
 func TestCreateRecipeSetsCategories(t *testing.T) {
 	f := &fake{}
 	s := recipeServer(t, f)
-	_, err := createRecipe(New(s.URL, "tok", "", s.Client()), context.Background(),
+	_, err := createRecipe(New(s.URL, "tok", s.Client()), context.Background(),
 		recipeimport.MealieRecipe{Name: "x", Categories: []string{"dinner", "Lunch"}})
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +215,7 @@ func TestCreateRecipeSetsCategories(t *testing.T) {
 func TestCreateRecipeEncodesEmptyAsArrays(t *testing.T) {
 	f := &fake{}
 	s := recipeServer(t, f)
-	if _, err := createRecipe(New(s.URL, "tok", "", s.Client()), context.Background(), recipeimport.MealieRecipe{Name: "x"}); err != nil {
+	if _, err := createRecipe(New(s.URL, "tok", s.Client()), context.Background(), recipeimport.MealieRecipe{Name: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	var raw map[string]json.RawMessage
@@ -268,7 +236,7 @@ func TestNameExists(t *testing.T) {
 		js(w, 200, map[string]any{"items": []map[string]any{{"name": "Chili Soup"}, {"name": " chili "}}})
 	}}
 	s := f.server(t)
-	c := New(s.URL, "tok", "", s.Client())
+	c := New(s.URL, "tok", s.Client())
 	if ok, err := c.NameExists(context.Background(), "Chili"); err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
@@ -283,7 +251,7 @@ func TestNameExists(t *testing.T) {
 func TestUploadAssetMultipartFields(t *testing.T) {
 	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { js(w, 200, map[string]any{}) }}
 	s := f.server(t)
-	if err := New(s.URL, "tok", "", s.Client()).UploadAsset(context.Background(), "my-slug", "page-1", []byte("JPG")); err != nil {
+	if err := New(s.URL, "tok", s.Client()).UploadAsset(context.Background(), "my-slug", "page-1", []byte("JPG")); err != nil {
 		t.Fatal(err)
 	}
 	r := f.reqs[0]
@@ -304,7 +272,7 @@ func TestAssetNames(t *testing.T) {
 		}})
 	}}
 	s := f.server(t)
-	got, err := New(s.URL, "tok", "", s.Client()).AssetNames(context.Background(), "my-slug")
+	got, err := New(s.URL, "tok", s.Client()).AssetNames(context.Background(), "my-slug")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +285,7 @@ func TestAssetNames(t *testing.T) {
 }
 
 func TestDefaultClientHasTimeout(t *testing.T) {
-	if c := New("http://m", "tok", "", nil); c.hc.Timeout <= 0 {
+	if c := New("http://m", "tok", nil); c.hc.Timeout <= 0 {
 		t.Fatalf("timeout %v", c.hc.Timeout)
 	}
 }
@@ -330,7 +298,7 @@ func TestOversizedResponseRejected(t *testing.T) {
 		w.Write([]byte(`"`))
 	}}
 	s := f.server(t)
-	_, err := New(s.URL, "tok", "", s.Client()).CreateEmpty(context.Background(), "x")
+	_, err := New(s.URL, "tok", s.Client()).CreateEmpty(context.Background(), "x")
 	if err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatalf("err %v", err)
 	}
@@ -339,7 +307,7 @@ func TestOversizedResponseRejected(t *testing.T) {
 func TestSetImage(t *testing.T) {
 	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) { js(w, 200, map[string]any{}) }}
 	s := f.server(t)
-	if err := New(s.URL, "tok", "", s.Client()).SetImage(context.Background(), "my-slug", []byte("JPG")); err != nil {
+	if err := New(s.URL, "tok", s.Client()).SetImage(context.Background(), "my-slug", []byte("JPG")); err != nil {
 		t.Fatal(err)
 	}
 	r := f.reqs[0]
@@ -377,7 +345,7 @@ func TestServerErrorIsReturned(t *testing.T) {
 		w.Write([]byte("boom tok-secret"))
 	}}
 	s := f.server(t)
-	_, err := createRecipe(New(s.URL, "tok-secret", "", s.Client()), context.Background(), recipeimport.MealieRecipe{Name: "x"})
+	_, err := createRecipe(New(s.URL, "tok-secret", s.Client()), context.Background(), recipeimport.MealieRecipe{Name: "x"})
 	if err == nil || !strings.Contains(err.Error(), "500") || !strings.Contains(err.Error(), "/api/recipes") || !strings.Contains(err.Error(), "POST") {
 		t.Fatalf("err = %v", err)
 	}
@@ -389,7 +357,7 @@ func TestNotAwakeWhenHTMLReturned(t *testing.T) {
 		w.Write([]byte("<html>starting</html>"))
 	}}
 	s := f.server(t)
-	_, err := New(s.URL, "tok", "", s.Client()).NameExists(context.Background(), "x")
+	_, err := New(s.URL, "tok", s.Client()).NameExists(context.Background(), "x")
 	if err == nil || !strings.Contains(err.Error(), "not awake") {
 		t.Fatalf("err = %v", err)
 	}
@@ -404,7 +372,7 @@ func TestRecipeURL(t *testing.T) {
 func TestCreateEmptyThenUpdateRecipe(t *testing.T) {
 	f := &fake{}
 	s := recipeServer(t, f)
-	c := New(s.URL, "tok", "", s.Client())
+	c := New(s.URL, "tok", s.Client())
 	slug, err := c.CreateEmpty(context.Background(), "Soup")
 	if err != nil || slug != "my-slug" {
 		t.Fatalf("slug=%q err=%v", slug, err)
@@ -471,7 +439,7 @@ func dupServer(t *testing.T, f *fake, taken string) *httptest.Server {
 func TestUpdateRecipeKeepsServerName(t *testing.T) {
 	f := &fake{}
 	s := dupServer(t, f, "Lamb Burgers")
-	c := New(s.URL, "tok", "", s.Client())
+	c := New(s.URL, "tok", s.Client())
 	slug, err := createRecipe(c, context.Background(), recipeimport.MealieRecipe{Name: "Lamb Burgers", Steps: []string{"Grill"}})
 	if err != nil {
 		t.Fatalf("duplicate name must not fail: %v", err)

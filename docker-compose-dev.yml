@@ -74,7 +74,6 @@ services:
       MEALIE_URL: ${MEALIE_URL:-}
       MEALIE_API_TOKEN: ${MEALIE_API_TOKEN:-}
       MEALIE_PUBLIC_URL: ${MEALIE_PUBLIC_URL:-}
-      SABLIER_URL: ${SABLIER_URL:-}
       # Prometheus metrics, on their own port — never the API port, so a
       # reverse proxy in front of 8000 cannot route them and they stay
       # reachable only from this compose network, which is what lets them
