@@ -983,6 +983,7 @@ export async function getMealieIngredients(id: string): Promise<{ lines: string[
 export async function itemizeGroceries(body: {
   items: { name: string }[];
   meals: { date: string; line_index: number }[];
-}): Promise<GrocerySection[]> {
-  return fetchAPI<GrocerySection[]>('/grocery/itemize', { method: 'POST', body: JSON.stringify(body) });
+}): Promise<{ sections: GrocerySection[]; marked: { date: string; line_index: number }[] }> {
+  // marked: the meal lines the server actually flagged as itemized.
+  return fetchAPI<{ sections: GrocerySection[]; marked: { date: string; line_index: number }[] }>('/grocery/itemize', { method: 'POST', body: JSON.stringify(body) });
 }

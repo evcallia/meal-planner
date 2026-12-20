@@ -2,6 +2,7 @@
 // so an index here is a meal line's line_index.
 export function splitHtmlLines(html: string): string[] {
   const normalized = html
+    .replace(/\r\n?/g, '\n')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/div>\s*<div>/gi, '\n')
     .replace(/<div>/gi, '\n')

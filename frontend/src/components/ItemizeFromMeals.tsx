@@ -18,8 +18,8 @@ interface ItemizeFromMealsProps {
   onAdded: (sections: GrocerySection[], added: number, meals: ItemizeMealLine[]) => void;
 }
 
-function dateOffset(offset: number): string {
-  const d = new Date();
+function dateOffset(start: Date, offset: number): string {
+  const d = new Date(start);
   d.setDate(d.getDate() + offset);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -40,6 +40,8 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
   const [query, setQuery] = useState('');
   const [review, setReview] = useState<ItemizeSelection[] | null>(null);
   const loadingRef = useRef(false);
+  // Fixed at open so paging past midnight doesn't skip a day.
+  const startRef = useRef(new Date());
 
   const loadDays = useCallback(async (from: number, count: number) => {
     if (loadingRef.current) return;
@@ -47,7 +49,7 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
     setLoading(true);
     setLoadError(false);
     try {
-      const more = await getDays(dateOffset(from), dateOffset(from + count - 1));
+      const more = await getDays(dateOffset(startRef.current, from), dateOffset(startRef.current, from + count - 1));
       setDays(prev => [...prev, ...more.filter(d => !prev.some(p => p.date === d.date))]);
       setLoadedDays(from + count);
     } catch {
@@ -201,7 +203,8 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
                 <span className="flex-1">Couldn't load meals.</span>
                 <button
                   onClick={() => void loadDays(loadedDays, loadedDays === 0 ? INITIAL_DAYS : MORE_DAYS)}
-                  className="text-blue-500 hover:text-blue-700 dark:text-blue-400"
+                  disabled={!isOnline}
+                  className="text-blue-500 hover:text-blue-700 dark:text-blue-400 disabled:text-gray-400"
                 >
                   Retry
                 </button>

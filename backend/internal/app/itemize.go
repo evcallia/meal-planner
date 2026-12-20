@@ -43,7 +43,7 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 	}
 
 	added, bumped := 0, 0
-	var marked []itemizeMeal
+	marked := []itemizeMeal{}
 	err := a.DB.Transaction(func(tx *gorm.DB) error {
 		var open []*models.GroceryItem
 		if err := tx.Where("checked = ?", false).Order("position asc, id asc").Find(&open).Error; err != nil {
@@ -113,7 +113,8 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 	if bumped > 0 {
 		a.recipeKeeperKick()
 	}
-	httpx.WriteJSON(w, http.StatusOK, result)
+	// marked lists only the meal lines that exist and were flagged.
+	httpx.WriteJSON(w, http.StatusOK, J{"sections": result, "marked": marked})
 }
 
 // itemizeDetail phrases the notification, e.g. "added 3 items, updated 2 from recipes".

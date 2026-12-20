@@ -38,7 +38,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   online = true
   mockIngredients.mockImplementation(async (id: string) => ({ lines: LINES[id] }))
-  mockItemize.mockResolvedValue([])
+  mockItemize.mockResolvedValue({ sections: [], marked: [] })
 })
 
 describe('ItemizeReview', () => {
@@ -98,7 +98,8 @@ describe('ItemizeReview', () => {
 
   it('sends every selected meal line with its date and line index', async () => {
     const onDone = vi.fn()
-    mockItemize.mockResolvedValue([{ id: 's1', name: 'Produce', position: 0, items: [] }])
+    const sections = [{ id: 's1', name: 'Produce', position: 0, items: [] }]
+    mockItemize.mockResolvedValue({ sections, marked: [{ date: '2026-12-21', line_index: 0 }] })
     renderReview([tacosMon, tacosWed, curry], onDone)
     await waitFor(() => expect(screen.getAllByDisplayValue('Tortillas')).toHaveLength(2))
     await screen.findByDisplayValue('Rice')
@@ -108,10 +109,8 @@ describe('ItemizeReview', () => {
       { date: '2026-12-21', line_index: 0 },
       { date: '2026-12-23', line_index: 2 },
     ])
-    expect(onDone).toHaveBeenCalledWith([{ id: 's1', name: 'Produce', position: 0, items: [] }], 8, [
-      { date: '2026-12-21', line_index: 0 },
-      { date: '2026-12-23', line_index: 2 },
-    ])
+    // onDone gets the lines the server marked, not the lines sent.
+    expect(onDone).toHaveBeenCalledWith(sections, 8, [{ date: '2026-12-21', line_index: 0 }])
   })
 
   it('keeps the review open with an error when adding fails', async () => {

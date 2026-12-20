@@ -29,7 +29,8 @@ type SectionState =
 interface ItemizeReviewProps {
   selections: ItemizeSelection[];
   onBack: () => void;
-  onDone: (sections: GrocerySection[], added: number, meals: ItemizeMealLine[]) => void;
+  // marked: the meal lines the server flagged, which may be fewer than were sent.
+  onDone: (sections: GrocerySection[], added: number, marked: ItemizeMealLine[]) => void;
 }
 
 export function formatMealDate(date: string): string {
@@ -82,8 +83,8 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
     setAdding(true);
     setAddError(false);
     try {
-      const sections = await itemizeGroceries({ items, meals });
-      onDone(sections, count, meals);
+      const { sections, marked } = await itemizeGroceries({ items, meals });
+      onDone(sections, count, marked);
     } catch {
       setAddError(true);
       setAdding(false);

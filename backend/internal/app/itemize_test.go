@@ -73,9 +73,13 @@ func TestItemizeCreatesNewItem(t *testing.T) {
 	if got := sectionName(t, ta, rows[0]); got != "Uncategorized" {
 		t.Errorf("section = %q", got)
 	}
-	// Response is the full section list, the same shape grocery.updated "replaced" carries.
-	if n := len(resp.List()); n != 2 {
-		t.Errorf("response sections = %d: %s", n, resp.Body)
+	// sections is the full list, the same shape grocery.updated "replaced" carries.
+	body := resp.Obj()
+	if secs, _ := body["sections"].([]any); len(secs) != 2 {
+		t.Errorf("response sections: %s", resp.Body)
+	}
+	if marked, ok := body["marked"].([]any); !ok || len(marked) != 0 {
+		t.Errorf("response marked: %s", resp.Body)
 	}
 	events := c.Events()
 	if n := countEventsOfType(events, "grocery.updated"); n != 1 {
@@ -199,7 +203,7 @@ func TestItemizeMarksMealLines(t *testing.T) {
 	ta.App.DB.Create(&models.MealItem{MealNoteID: note.ID, LineIndex: 0, Itemized: false})
 	ta.App.DB.Create(&models.MealItem{MealNoteID: note.ID, LineIndex: 1, Itemized: false})
 	c := ta.Collect(TestSub)
-	itemize(t, ta, []string{"Oats"}, []map[string]any{
+	resp := itemize(t, ta, []string{"Oats"}, []map[string]any{
 		{"date": "2024-02-15", "line_index": 1},
 		{"date": "2024-02-15", "line_index": 7},
 		{"date": "2024-03-01", "line_index": 0},
@@ -223,6 +227,13 @@ func TestItemizeMarksMealLines(t *testing.T) {
 	}
 	if len(got) != 1 || got[0]["date"] != "2024-02-15" || got[0]["line_index"] != float64(1) || got[0]["itemized"] != true {
 		t.Errorf("item.updated payloads = %v", got)
+	}
+	marked, _ := resp.Obj()["marked"].([]any)
+	if len(marked) != 1 {
+		t.Fatalf("marked = %s", resp.Body)
+	}
+	if m := marked[0].(map[string]any); m["date"] != "2024-02-15" || m["line_index"] != float64(1) || len(m) != 2 {
+		t.Errorf("marked = %v", m)
 	}
 }
 

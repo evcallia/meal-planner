@@ -51,6 +51,6 @@ describe('GroceryListView Add from meals', () => {
       { type: 'item.updated', payload: { date: '2026-12-21', line_index: 1, itemized: true } },
     ]);
     expect(screen.queryByRole('button', { name: 'fake add' })).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Added 3 items');
+    expect(screen.getByRole('status')).toHaveTextContent('Added 3 ingredients');
   });
 });

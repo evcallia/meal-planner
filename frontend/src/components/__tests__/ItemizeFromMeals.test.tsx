@@ -72,7 +72,7 @@ beforeEach(() => {
   online = true
   mockGetDays.mockImplementation(async (s: string, e: string) => daysBetween(s, e))
   mockIngredients.mockImplementation(async (id: string) => ({ lines: id === 'd4' ? ['Tortillas', 'Red pepper'] : ['Rice'] }))
-  mockItemize.mockResolvedValue([])
+  mockItemize.mockResolvedValue({ sections: [], marked: [] })
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -137,6 +137,25 @@ describe('ItemizeFromMeals', () => {
       { date: dateStr(TODAY, 0), line_index: 1 },
       { date: dateStr(TODAY, 2), line_index: 1 },
     ])
+  })
+
+  it('Show more after midnight continues from the original range', async () => {
+    renderPicker()
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+    vi.setSystemTime(new Date(2026, 11, 20, 0, 30))
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(15))
+    expect(mockGetDays).toHaveBeenLastCalledWith(dateStr(TODAY, 8), dateStr(TODAY, 14))
+  })
+
+  it('Retry for failed days is disabled while offline', async () => {
+    mockGetDays.mockRejectedValueOnce(new Error('down'))
+    const props = { recipes, sync: vi.fn().mockResolvedValue(true), onClose: vi.fn(), onAdded: vi.fn() }
+    const { rerender } = render(<ItemizeFromMeals {...props} />)
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeEnabled()
+    online = false
+    rerender(<ItemizeFromMeals {...props} />)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled()
   })
 
   it('offline: says itemizing needs a connection and Next is disabled', async () => {

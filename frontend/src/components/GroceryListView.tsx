@@ -149,17 +149,17 @@ export function GroceryListView({
   useEffect(() => () => { if (itemizeNoticeTimer.current) clearTimeout(itemizeNoticeTimer.current); }, []);
 
   // Applies the response as the realtime events would: the server skips them for this client.
-  const handleItemized = useCallback((result: GrocerySection[], added: number, meals: ItemizeMealLine[]) => {
+  const handleItemized = useCallback((result: GrocerySection[], added: number, marked: ItemizeMealLine[]) => {
     setShowItemize(false);
     window.dispatchEvent(new CustomEvent('meal-planner-realtime', {
       detail: { type: 'grocery.updated', payload: { action: 'replaced', sections: result } },
     }));
-    for (const m of meals) {
+    for (const m of marked) {
       window.dispatchEvent(new CustomEvent('meal-planner-realtime', {
         detail: { type: 'item.updated', payload: { date: m.date, line_index: m.line_index, itemized: true } },
       }));
     }
-    setItemizeNotice(`Added ${added} ${added === 1 ? 'item' : 'items'}`);
+    setItemizeNotice(`Added ${added} ${added === 1 ? 'ingredient' : 'ingredients'}`);
     if (itemizeNoticeTimer.current) clearTimeout(itemizeNoticeTimer.current);
     itemizeNoticeTimer.current = setTimeout(() => setItemizeNotice(null), 3000);
   }, []);
