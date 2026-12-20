@@ -139,6 +139,24 @@ describe('ItemizeFromMeals', () => {
     ])
   })
 
+  it('lists searched recipes under Added recipes, once each, and removes them', async () => {
+    renderPicker()
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'chick' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Chicken Curry' }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'chick' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Chicken Curry' }))
+
+    const group = screen.getByRole('group', { name: 'Added recipes' })
+    expect(within(group).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(group).getByText('Chicken Curry')).toBeInTheDocument()
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Remove Chicken Curry' }))
+    expect(screen.queryByRole('group', { name: 'Added recipes' })).not.toBeInTheDocument()
+    expect(screen.getByText('0 selected')).toBeInTheDocument()
+  })
+
   it('Show more after midnight continues from the original range', async () => {
     renderPicker()
     await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))

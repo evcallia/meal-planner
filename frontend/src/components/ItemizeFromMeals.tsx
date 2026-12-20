@@ -79,6 +79,7 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
     });
   };
 
+  // Keyed by recipe id, so adding the same recipe again keeps one selection.
   const addSearched = (r: MealieRecipe) => {
     setSelected(prev => new Map(prev).set(`search:${r.id}`, { key: `search:${r.id}`, recipeId: r.id, name: r.name }));
     setQuery('');
@@ -137,14 +138,27 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
                 </ul>
               )}
               {searched.length > 0 && (
-                <ul className="mt-2 flex flex-wrap gap-2">
-                  {searched.map(s => (
-                    <li key={s.key} className="flex items-center gap-1 px-2 py-1 text-xs rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
-                      {s.name}
-                      <button onClick={() => toggle(s)} aria-label={`Remove ${s.name}`} className="ml-1">×</button>
-                    </li>
-                  ))}
-                </ul>
+                <div role="group" aria-labelledby="itemize-added-recipes" className="mt-3">
+                  <h3 id="itemize-added-recipes" className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">
+                    Added recipes
+                  </h3>
+                  <ul className="space-y-1">
+                    {searched.map(s => (
+                      <li key={s.key} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                        <span className="flex-1 min-w-0">{s.name}</span>
+                        <button
+                          onClick={() => toggle(s)}
+                          aria-label={`Remove ${s.name}`}
+                          className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                        >
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                          </svg>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
 
