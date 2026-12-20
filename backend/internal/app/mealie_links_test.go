@@ -272,3 +272,11 @@ func TestItemizeAttributionPatchValidates(t *testing.T) {
 		t.Errorf("unknown batch status = %d", resp.Status)
 	}
 }
+
+func TestItemizeAttributionWorksWithMealieOff(t *testing.T) {
+	ta := newTestApp(t)
+	resp := ta.PATCH("/api/grocery/itemize/00000000-0000-0000-0000-000000000001", map[string]any{"undone": true})
+	if resp.Status != 200 {
+		t.Fatalf("status = %d", resp.Status)
+	}
+}
