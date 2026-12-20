@@ -152,4 +152,17 @@ describe('SettingsModal - Mealie recipes toggle', () => {
     fireEvent.click(screen.getByText('Sync recipes now'));
     expect(await screen.findByText('Could not sync recipes')).toBeInTheDocument();
   });
+
+  it('drops the sync error when the setting is turned off', async () => {
+    const onSyncMealie = vi.fn(() => Promise.resolve(false));
+    const props = { onUpdate: vi.fn(), onClose: vi.fn(), isDark: false, onToggleDarkMode: vi.fn(), mealieAvailable: true, onSyncMealie };
+    const { rerender } = render(<SettingsModal settings={{ ...DEFAULT_SETTINGS, mealieRecipes: true }} {...props} />);
+    screen.getAllByTestId('settings-section-toggle').forEach(btn => fireEvent.click(btn));
+    fireEvent.click(screen.getByText('Sync recipes now'));
+    expect(await screen.findByText('Could not sync recipes')).toBeInTheDocument();
+    rerender(<SettingsModal settings={{ ...DEFAULT_SETTINGS, mealieRecipes: false }} {...props} />);
+    expect(screen.queryByText('Could not sync recipes')).toBeNull();
+    rerender(<SettingsModal settings={{ ...DEFAULT_SETTINGS, mealieRecipes: true }} {...props} />);
+    expect(screen.queryByText('Could not sync recipes')).toBeNull();
+  });
 });

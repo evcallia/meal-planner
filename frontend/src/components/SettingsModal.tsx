@@ -577,6 +577,10 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
   const [pushError, setPushError] = useState<string | null>(null);
   const [syncingMealie, setSyncingMealie] = useState(false);
   const [mealieSyncError, setMealieSyncError] = useState(false);
+  // Turning the setting off (here or from another device) drops a stale sync error.
+  useEffect(() => {
+    if (settings.mealieRecipes !== true) setMealieSyncError(false);
+  }, [settings.mealieRecipes]);
 
   // The master notifications state is this device's push subscription
   useEffect(() => {
@@ -919,7 +923,7 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
                     {syncingMealie ? 'Syncing...' : 'Sync recipes now'}
                   </button>
                 )}
-                {mealieSyncError && (
+                {settings.mealieRecipes === true && mealieSyncError && (
                   <p role="alert" className="text-sm text-red-600 dark:text-red-400">Could not sync recipes</p>
                 )}
               </>
