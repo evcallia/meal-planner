@@ -64,7 +64,7 @@ import {
   toggleItemized as toggleItemizedAPI,
   setItemizeAttribution as setItemizeAttributionAPI,
 } from '../../api/client';
-import { queueChange } from '../../db';
+import { queueChange, saveLocalGroceryItem, saveLocalGroceryItems, deleteLocalGroceryItem } from '../../db';
 import { useOnlineStatus } from '../useOnlineStatus';
 
 const mockGetGroceryList = vi.mocked(getGroceryList);
@@ -74,6 +74,9 @@ const mockEditAPI = vi.mocked(editGroceryItemAPI);
 const mockToggleItemized = vi.mocked(toggleItemizedAPI);
 const mockAttribution = vi.mocked(setItemizeAttributionAPI);
 const mockQueueChange = vi.mocked(queueChange);
+const mockSaveItem = vi.mocked(saveLocalGroceryItem);
+const mockSaveItems = vi.mocked(saveLocalGroceryItems);
+const mockDeleteLocal = vi.mocked(deleteLocalGroceryItem);
 const mockUseOnlineStatus = vi.mocked(useOnlineStatus);
 
 const ts = '2026-01-01T00:00:00Z';
@@ -279,5 +282,90 @@ describe('useGroceryList itemize undo/redo', () => {
 
     await act(async () => { await pushActionCalls[0].redo(); });
     expect(mockQueueChange).toHaveBeenCalledWith('grocery-itemize-attribution', '', { batch: 'batch-1', undone: false });
+  });
+
+  it('accepts a result without created/bumped from an older server', async () => {
+    const hook = renderHook(() => useGroceryList());
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    const old = { sections: result.sections, marked: [] } as unknown as ItemizeResult;
+    await act(async () => { await hook.result.current.applyItemize(old); });
+    expect(pushActionCalls).toHaveLength(1);
+    await act(async () => { await pushActionCalls[0].undo(); });
+    expect(mockDeleteAPI).not.toHaveBeenCalled();
+  });
+
+  it('records the undo entry even when the local cache write fails', async () => {
+    mockSaveItems.mockRejectedValue(new Error('quota'));
+    const hook = renderHook(() => useGroceryList());
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    await act(async () => { await hook.result.current.applyItemize(result); });
+    expect(pushActionCalls).toHaveLength(1);
+    expect(item(hook.result.current.sections, 'shallot')).toBeDefined();
+    mockSaveItems.mockReset();
+  });
+
+  it('a failed cache write for one row does not stop the next', async () => {
+    const two: ItemizeResult = {
+      ...result,
+      sections: [result.sections[0], { ...result.sections[1], items: [
+        result.sections[1].items[0],
+        { ...result.sections[1].items[0], id: 'mint', name: 'Mint', position: 1 },
+      ] }],
+      created: ['shallot', 'mint'],
+    };
+    const hook = renderHook(() => useGroceryList());
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    await act(async () => { await hook.result.current.applyItemize(two); });
+    mockDeleteLocal.mockRejectedValueOnce(new Error('idb'));
+    mockAttribution.mockRejectedValue(new Error('offline'));
+
+    await act(async () => { await pushActionCalls[0].undo(); });
+    expect(mockDeleteAPI).toHaveBeenCalledWith('shallot');
+    expect(mockDeleteAPI).toHaveBeenCalledWith('mint');
+    expect(mockEditAPI).toHaveBeenCalledWith('pepper', { quantity: '3' });
+  });
+
+  it('writes the whole fresh row to the cache when a quantity goes back', async () => {
+    const withRecipes: ItemizeResult = {
+      ...result,
+      sections: [{ ...result.sections[0], items: [{ ...result.sections[0].items[0], recipes: [tacos] }, result.sections[0].items[1]] }, result.sections[1]],
+    };
+    const hook = renderHook(() => useGroceryList());
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    await act(async () => { await hook.result.current.applyItemize(withRecipes); });
+    mockSaveItem.mockClear();
+    mockAttribution.mockRejectedValue(new Error('offline'));
+
+    await act(async () => { await pushActionCalls[0].undo(); });
+    expect(mockSaveItem).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'pepper', quantity: '3', checked: false, global_position: 0, recipes: [tacos],
+    }));
+  });
+
+  it('highlights the rows it touched after undo and redo', async () => {
+    await itemized();
+    expect(pushActionCalls[0].highlight()).toEqual(['shallot', 'pepper', 'lime']);
+    await act(async () => { await pushActionCalls[0].undo(); });
+    mockAddAPI.mockResolvedValue({ ...result.sections[1].items[0], id: 'shallot-2' });
+    await act(async () => { await pushActionCalls[0].redo(); });
+    expect(pushActionCalls[0].highlight()).toEqual(['shallot-2', 'pepper', 'lime']);
+  });
+
+  it('merges only recipes from the server list, keeping queued local changes, and caches it', async () => {
+    const { result: hook } = await itemized();
+    // The delete fails and is queued, so the server still has the row.
+    mockDeleteAPI.mockRejectedValue(new Error('502'));
+    const server = result.sections.map(s => ({ ...s, items: s.items.map(i => ({ ...i, recipes: i.id === 'lime' ? [tacos] : [] })) }));
+    mockAttribution.mockResolvedValue({ sections: server });
+    mockSaveItems.mockClear();
+
+    await act(async () => { await pushActionCalls[0].undo(); });
+    expect(mockQueueChange).toHaveBeenCalledWith('grocery-delete', '', { id: 'shallot' });
+    expect(item(hook.current.sections, 'shallot')).toBeUndefined();
+    expect(item(hook.current.sections, 'pepper')?.quantity).toBe('3');
+    expect(item(hook.current.sections, 'lime')?.recipes).toEqual([tacos]);
+    const cached = mockSaveItems.mock.calls.at(-1)?.[0] ?? [];
+    expect(cached.find(i => i.id === 'lime')?.recipes).toEqual([tacos]);
+    expect(cached.find(i => i.id === 'shallot')).toBeUndefined();
   });
 });
