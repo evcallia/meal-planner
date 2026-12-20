@@ -364,29 +364,30 @@ func (s Store) list(states ...string) ([]Job, error) {
 // List returns every job, newest first.
 func (s Store) List() ([]Job, error) { return s.list(allDirs...) }
 
-// Done returns done/ jobs without failed.txt, including runner-failed ones
-// (error.txt) so the caller can mark and notify.
+// Done returns done/ jobs without failed.txt that hold result.json or
+// error.txt, including runner-failed ones so the caller can mark and notify.
+// A job with neither is mid-Requeue and is skipped.
 func (s Store) Done() ([]Job, error) {
 	all, err := s.list(dirDone)
 	if err != nil {
 		return nil, err
 	}
+	r, err := s.open()
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
 	var out []Job
 	for _, j := range all {
-		if j.State != "failed" || !s.hasFailedTxt(j.ID) {
+		dir := rel(dirDone, j.ID)
+		if isFile(r, rel(dir, "failed.txt")) {
+			continue
+		}
+		if isFile(r, rel(dir, "result.json")) || isFile(r, rel(dir, "error.txt")) {
 			out = append(out, j)
 		}
 	}
 	return out, nil
-}
-
-func (s Store) hasFailedTxt(id string) bool {
-	r, err := s.open()
-	if err != nil {
-		return false
-	}
-	defer r.Close()
-	return isFile(r, rel(dirDone, id, "failed.txt"))
 }
 
 // locate returns the state dir holding id.
@@ -538,10 +539,8 @@ func (s Store) Archive(id string, slugs []string) error {
 
 // Requeue retries a failed done/ job. A Mealie-side failure (result.json and
 // mealie_error.txt, no error.txt) stays in done/ with created.json so the
-// processor reuses it. A runner failure has its run state removed in done/,
-// then is renamed straight to queue/. failed.txt is removed last in both
-// cases: while it exists the processor skips the job, and an interrupted
-// retry leaves a failed job the user can retry again.
+// processor reuses it. A runner failure is emptied of run state in done/ and
+// renamed to queue/ with nothing stale left inside.
 func (s Store) Requeue(id string) error {
 	r, state, err := s.openLocated(id)
 	if err != nil {
@@ -560,8 +559,9 @@ func (s Store) Requeue(id string) error {
 	if !hasErr && isFile(r, rel(dir, "result.json")) && isFile(r, rel(dir, "mealie_error.txt")) {
 		return removeAll(r, dir, "mealie_tries", "mealie_error.txt", "mealie_retry_at", "notified", "failed.txt")
 	}
+	msg, _ := readText(r, dir, "failed.txt")
 	if !hasFailed {
-		msg, _ := readText(r, dir, "error.txt")
+		msg, _ = readText(r, dir, "error.txt")
 		if err := writeFile(r, rel(dir, "failed.txt"), truncMsg(msg)); err != nil {
 			return err
 		}
@@ -572,11 +572,17 @@ func (s Store) Requeue(id string) error {
 	if err := r.MkdirAll(dirQueue, 0o750); err != nil {
 		return err
 	}
-	q := rel(dirQueue, id)
-	if err := r.Rename(dir, q); err != nil {
+	if err := removeAll(r, dir, "failed.txt"); err != nil {
 		return err
 	}
-	return removeAll(r, q, "failed.txt")
+	if err := r.Rename(dir, rel(dirQueue, id)); err != nil {
+		// Restore the marker, or the emptied job would sit in done/ unlisted.
+		if werr := writeFile(r, rel(dir, "failed.txt"), truncMsg(msg)); werr != nil {
+			return errors.Join(err, werr)
+		}
+		return err
+	}
+	return nil
 }
 
 // removeAll deletes the named files in dir, ignoring ones already gone.
@@ -620,7 +626,16 @@ func (s Store) Prune(olderThan time.Duration) error {
 		}
 	}
 	prune(dirArchive, archived, func(Job) bool { return false })
-	prune(dirDone, done, func(j Job) bool { return !isFile(r, rel(dirDone, j.ID, "failed.txt")) })
+	// failed.txt's mtime is when the job failed; CreatedAt is the upload time.
+	for _, j := range done {
+		fi, err := r.Lstat(rel(dirDone, j.ID, "failed.txt"))
+		if err != nil || !fi.Mode().IsRegular() || !fi.ModTime().Before(cutoff) {
+			continue
+		}
+		if err := r.RemoveAll(rel(dirDone, j.ID)); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	return errors.Join(errs...)
 }
 

@@ -141,12 +141,14 @@ func TestListStates(t *testing.T) {
 
 func TestDoneExcludesFailedTxt(t *testing.T) {
 	s := newStore(t)
-	a, b, c := enqueue(t, s), enqueue(t, s), enqueue(t, s)
-	for _, id := range []string{a, b, c} {
+	a, b, c, d := enqueue(t, s), enqueue(t, s), enqueue(t, s), enqueue(t, s)
+	for _, id := range []string{a, b, c, d} {
 		move(t, s, id, "queue", "done")
 	}
+	write(t, s, "done", a, "result.json", "{}")
 	write(t, s, "done", b, "error.txt", "boom")
 	write(t, s, "done", c, "failed.txt", "boom")
+	// d has neither result.json nor error.txt: mid-Requeue, so skipped.
 	jobs, err := s.Done()
 	if err != nil {
 		t.Fatal(err)
@@ -479,6 +481,10 @@ func TestPruneRemovesOldFailedJobs(t *testing.T) {
 	}
 	write(t, s, "done", oldFailed, "failed.txt", "x")
 	write(t, s, "done", newFailed, "failed.txt", "x")
+	stale := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(filepath.Join(s.Root, "done", oldFailed, "failed.txt"), stale, stale); err != nil {
+		t.Fatal(err)
+	}
 	write(t, s, "done", oldPending, "error.txt", "x")
 	if err := s.Prune(24 * time.Hour); err != nil {
 		t.Fatal(err)
@@ -659,4 +665,32 @@ func mustList(t *testing.T, s Store) []Job {
 		t.Fatal(err)
 	}
 	return jobs
+}
+
+func TestPruneKeepsRecentlyFailedOldUpload(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	old := time.Now().UTC().Add(-48 * time.Hour).Format(time.RFC3339)
+	write(t, s, "done", id, "job.json", `{"id":"`+id+`","created_at":"`+old+`"}`)
+	write(t, s, "done", id, "failed.txt", "x")
+	if err := s.Prune(24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(s, "done", id, "job.json") {
+		t.Error("job pruned by upload time, not failure time")
+	}
+}
+
+func TestRequeueLeavesNoFailedTxtInQueue(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	write(t, s, "done", id, "error.txt", "boom")
+	if err := s.Requeue(id); err != nil {
+		t.Fatal(err)
+	}
+	if exists(s, "queue", id, "failed.txt") || !exists(s, "queue", id, "1.jpg") {
+		t.Error("queue/ job should carry its photos and no failed.txt")
+	}
 }
