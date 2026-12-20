@@ -1,0 +1,22 @@
+The attached images are photos of one or more cookbook pages, in page order. Transcribe every recipe on them.
+
+- ingredient_lines: each ingredient line exactly as printed, including quantity, unit and preparation. Write mixed numbers with a space ("1 1/2", "2 3/4"); never "11/2". A sub-recipe heading ("For the sauce") is its own entry with kind = header, as printed; every other line has kind = item.
+- steps: each instruction step as printed, without its number. A recipe that continues on a page that was not included is still returned, with incomplete = true.
+- page: the printed page number, if visible.
+- dish_photo: the bounding box of a photo of the finished dish, if a page shows one; otherwise null.
+- If the pages contain no recipe, set contains_recipe = false and return no recipes.
+- categories: every meal the recipe suits (at least one). tags: every tag that applies.
+- Diet tags only when every ingredient as printed qualifies, before the substitutions below. Treat as gluten: wheat, flour, pasta, bread, breadcrumbs, panko, soy sauce (unless tamari), most broths and stocks unless marked gluten-free, beer, barley, rye, and oats unless marked gluten-free. Treat as dairy: milk, butter, ghee, cheese, cream, yogurt, sour cream. Vegetarian excludes meat, fish and fish sauce; Vegan also excludes egg, dairy and honey.
+- Protein tags (Chicken, Beef, Pork, Lamb, Fish, Seafood, Egg) only when that protein is a main component of the dish, not when it is a minor or binding ingredient: an omelet is Egg; cookies, cakes or breading with eggs are not.
+
+ingredients follow these rules:
+- One entry per ingredient: capitalized, with no quantity or unit.
+- If there are several of an item bought one at a time (whole produce, cans, jars, bottles), add a duplicate entry for each (2 apples -> Apple, Apple; 2 cans salmon -> Canned Salmon, Canned Salmon).
+- If it is sold in a pack, bag, loaf, bunch or head, or is a part of one, use one plural entry instead: 3 eggs -> Eggs; 4 burger buns -> Burger Buns; 4 slices bread -> Bread; 3 cloves garlic -> Garlic; 5 artichoke hearts -> Artichoke Hearts; 4 green onions -> Green Onions; 2 bay leaves -> Bay Leaves.
+- Section headers become kind "header": all caps, simplified where possible ("For the sauce" -> SAUCE).
+- Strip brand names.
+- No leading or trailing whitespace.
+- Whenever yogurt or sour cream is listed, append "/Cottage Cheese" (Greek Yogurt/Cottage Cheese).
+- Keep alternatives as written (Honey or Syrup), naming each form: "2 garlic cloves or 1 tsp garlic powder" -> Garlic or Garlic Powder. Never repeat the same name (no "Garlic or Garlic"); if both alternatives are the same ingredient, write it once.
+
+Example: "1 cup Thrive Market orange juice / 1 tsp oregano / 2 apples / 3 cloves garlic / 1 cup plain Greek yogurt / For the sauce / 2 tbs honey or syrup" becomes items Orange Juice, Oregano, Apple, Apple, Garlic, Greek Yogurt/Cottage Cheese, header SAUCE, item Honey or Syrup.

@@ -41,7 +41,7 @@ COPY --from=backend-builder /out/server ./server
 COPY --from=frontend-builder /frontend/dist ./static
 
 # Create non-root user
-RUN adduser -D -h /home/appuser appuser
+RUN addgroup -g 1000 appuser && adduser -D -u 1000 -G appuser -h /home/appuser appuser
 USER appuser
 
 EXPOSE 8000

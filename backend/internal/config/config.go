@@ -86,6 +86,13 @@ type Settings struct {
 	// from the API port so it is never routed by the reverse proxy and so
 	// needs no auth of its own (see cmd/server). Empty disables it entirely.
 	MetricsPort string
+
+	// Photo recipe import; off unless RecipeImportConfigured.
+	// MealiePublicURL is the browser-facing base for recipe links; defaults to MealieURL.
+	MealieURL       string
+	MealieToken     string
+	MealiePublicURL string
+	RecipeImportDir string
 }
 
 // loadDotEnv parses a .env file of KEY=VALUE lines. Missing file is fine.
@@ -170,7 +177,7 @@ func (l lookup) integer(key string, def int) int {
 // Load reads settings, checking os env first then the .env file at envPath.
 func Load(envPath string) *Settings {
 	l := lookup{dotenv: loadDotEnv(envPath)}
-	return &Settings{
+	s := &Settings{
 		PostgresHost:     l.str("POSTGRES_HOST", "db"),
 		PostgresPort:     l.integer("POSTGRES_PORT", 5432),
 		PostgresDB:       l.str("POSTGRES_DB", "mealplanner"),
@@ -209,7 +216,16 @@ func Load(envPath string) *Settings {
 		RecipeKeeperPollSeconds:     l.integer("RECIPE_KEEPER_POLL_SECONDS", 60),
 		RecipeKeeperIdlePollSeconds: l.integer("RECIPE_KEEPER_IDLE_POLL_SECONDS", 30*60),
 		MetricsPort:                 l.str("METRICS_PORT", "9100"),
+
+		MealieURL:       l.str("MEALIE_URL", ""),
+		MealieToken:     l.str("MEALIE_API_TOKEN", ""),
+		MealiePublicURL: l.str("MEALIE_PUBLIC_URL", ""),
+		RecipeImportDir: l.str("RECIPE_IMPORT_DIR", ""),
 	}
+	if s.MealiePublicURL == "" {
+		s.MealiePublicURL = s.MealieURL
+	}
+	return s
 }
 
 func (s *Settings) DatabaseURL() string {
@@ -254,4 +270,10 @@ func (s *Settings) ValidateSecurity() error {
 		return fmt.Errorf("POSTGRES_PASSWORD must be set to a secure value for non-local deployments.")
 	}
 	return nil
+}
+
+// RecipeImportConfigured reports whether photo recipe import has everything it
+// needs: an import directory and Mealie credentials.
+func (s *Settings) RecipeImportConfigured() bool {
+	return s.RecipeImportDir != "" && s.MealieURL != "" && s.MealieToken != ""
 }

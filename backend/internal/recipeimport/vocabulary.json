@@ -1,0 +1,9 @@
+{
+  "categories": ["Breakfast", "Lunch", "Main Dish", "Side Dish", "Snack", "Dessert", "Appetizer", "Beverage"],
+  "tags": [
+    "Gluten Free", "Dairy Free", "Vegetarian", "Vegan",
+    "Chicken", "Beef", "Pork", "Lamb", "Fish", "Seafood", "Vegetable", "Egg",
+    "Pasta", "Noodle", "Rice", "Soup", "Salad", "Bowl", "Sandwich", "Wrap", "Pizza", "Bread", "Muffin", "Cookie", "Pie", "Tart", "Pastry", "Bake", "Chocolate", "Dip", "Smoothie", "Juice", "Mocktail", "Sauces And Dressings", "Seasoning", "Barbecue",
+    "Mexican", "Asian"
+  ]
+}

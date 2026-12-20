@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -18,6 +19,7 @@ import (
 	"mealplanner/internal/models"
 	"mealplanner/internal/push"
 	"mealplanner/internal/realtime"
+	"mealplanner/internal/recipeimport"
 	"mealplanner/internal/recipekeeper"
 	"mealplanner/internal/session"
 )
@@ -32,7 +34,16 @@ type App struct {
 	// RecipeKeeper is nil when the integration isn't configured (no env
 	// credentials) — handlers must treat nil as "disabled", not panic.
 	RecipeKeeper *recipekeeper.Service
-	oidc         *oidcClient
+	// RecipeImports is nil when photo import is disabled; its routes other
+	// than /status are then left unregistered (404).
+	RecipeImports   *recipeimport.Store
+	MealiePublicURL string
+	// FreeBytes reports free space for a path; tests replace it.
+	FreeBytes func(path string) (uint64, error)
+	oidc      *oidcClient
+
+	importMu       sync.Mutex
+	importInFlight map[string]int // uploads past the cap check, by user sub
 
 	loginLimiter *loginLimiter
 }
@@ -221,6 +232,13 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/recipe-keeper/list", auth(a.handleRecipeKeeperSelectList))
 	mux.HandleFunc("PUT /api/recipe-keeper/paused", auth(a.handleRecipeKeeperSetPaused))
 
+	mux.HandleFunc("GET /api/recipe-imports/status", auth(a.handleRecipeImportStatus))
+	if a.RecipeImports != nil {
+		mux.HandleFunc("POST /api/recipe-imports", auth(sameOrigin(a.handleRecipeImportUpload)))
+		mux.HandleFunc("GET /api/recipe-imports", auth(a.handleRecipeImportList))
+		mux.HandleFunc("POST /api/recipe-imports/{id}/retry", auth(sameOrigin(a.handleRecipeImportRetry)))
+	}
+
 	// Unknown /api paths → 404 JSON (before the SPA catch-all).
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		httpx.Detail(w, http.StatusNotFound, "Not Found")
@@ -245,7 +263,13 @@ func (a *App) requireUser(next func(http.ResponseWriter, *http.Request, *session
 			return
 		}
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+			limit := int64(maxBodyBytes)
+			// Photo uploads need a larger cap; MaxBytesReader can't be
+			// widened once applied, so it is chosen here.
+			if r.Pattern == "POST /api/recipe-imports" {
+				limit = importBodyLimit
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		// Sliding session window: an active user never hits the 14-day
 		// hard expiry (Starlette re-signs on every response).

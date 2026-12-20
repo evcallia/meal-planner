@@ -65,6 +65,11 @@ services:
       RECIPE_KEEPER_RECEIPT_ID: ${RECIPE_KEEPER_RECEIPT_ID:-}
       RECIPE_KEEPER_POLL_SECONDS: ${RECIPE_KEEPER_POLL_SECONDS:-60}
       RECIPE_KEEPER_IDLE_POLL_SECONDS: ${RECIPE_KEEPER_IDLE_POLL_SECONDS:-1800}
+      # Photo recipe import. Off unless all of RECIPE_IMPORT_DIR, MEALIE_URL and MEALIE_API_TOKEN are set.
+      RECIPE_IMPORT_DIR: ${RECIPE_IMPORT_DIR:-}
+      MEALIE_URL: ${MEALIE_URL:-}
+      MEALIE_API_TOKEN: ${MEALIE_API_TOKEN:-}
+      MEALIE_PUBLIC_URL: ${MEALIE_PUBLIC_URL:-}
       # Prometheus metrics, on their own port — never the API port, so a
       # reverse proxy in front of 8000 cannot route them and they stay
       # reachable only from this compose network, which is what lets them

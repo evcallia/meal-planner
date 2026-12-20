@@ -26,12 +26,31 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = (event.notification.data && event.notification.data.url) || '/';
+  const target = new URL(url, self.location.origin);
+  const sameOrigin = target.origin === self.location.origin;
+  const isImportView = sameOrigin && target.searchParams.get('view') === 'recipe-import';
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) return client.focus();
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
+      // External links (Mealie recipes) always open a new window.
+      if (sameOrigin) {
+        for (const client of clientList) {
+          if (!('focus' in client)) continue;
+          try {
+            const focused = await client.focus();
+            // Only the import view is navigated; navigating other pages would reload and lose input.
+            if (!isImportView || focused.url === target.href) return;
+            // navigate() is missing for some clients; fall through to openWindow.
+            if ('navigate' in focused) {
+              await focused.navigate(target.href);
+              return;
+            }
+          } catch {
+            // focus() or navigate() rejected; fall through to openWindow.
+          }
+          break;
+        }
       }
-      return self.clients.openWindow(url);
+      return self.clients.openWindow(target.href);
     })
   );
 });

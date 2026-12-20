@@ -1,0 +1,109 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { SettingsModal } from '../SettingsModal';
+import { DEFAULT_SETTINGS, type Settings } from '../../hooks/useSettings';
+
+vi.mock('../../api/client', () => ({
+  getCalendarCacheStatus: vi.fn(() => Promise.resolve({ is_refreshing: false, last_refresh: null })),
+  refreshCalendarCache: vi.fn(() => Promise.resolve({ message: 'ok' })),
+  getHiddenCalendarEvents: vi.fn(() => Promise.resolve([])),
+  unhideCalendarEvent: vi.fn(() => Promise.resolve({ status: 'ok' })),
+  sendTestPushNotification: vi.fn(() => Promise.resolve({ sent: 0, results: [] })),
+}));
+vi.mock('../../hooks/useOnlineStatus', () => ({ useOnlineStatus: vi.fn(() => true) }));
+vi.mock('../../db', () => ({
+  getLocalHiddenEvents: vi.fn(() => Promise.resolve([])),
+  getPendingChanges: vi.fn(() => Promise.resolve([])),
+  getCalendarCacheTimestamp: vi.fn(() => Promise.resolve(null)),
+}));
+vi.mock('../../utils/push', () => ({
+  isPushSupported: () => true,
+  getPushSubscription: vi.fn(() => Promise.resolve({ endpoint: 'e' })),
+  enablePush: vi.fn(),
+  disablePush: vi.fn(),
+}));
+
+function renderModal(settings: Settings, onUpdate = vi.fn(), recipeImportAvailable = true) {
+  render(
+    <SettingsModal settings={settings} onUpdate={onUpdate} onClose={vi.fn()} isDark={false} onToggleDarkMode={vi.fn()} recipeImportAvailable={recipeImportAvailable} />
+  );
+  screen.getAllByTestId('settings-section-toggle').forEach(btn => fireEvent.click(btn));
+  return onUpdate;
+}
+
+describe('SettingsModal - Recipe imports notification toggle', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('defaults notifyRecipeImport to on', () => {
+    expect(DEFAULT_SETTINGS.notifyRecipeImport).toBe(true);
+  });
+
+  it('renders on by default and writes notifyRecipeImport when toggled off', async () => {
+    const onUpdate = renderModal(DEFAULT_SETTINGS);
+    const toggle = await screen.findByRole('switch', { name: /Recipe imports/ });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ notifyRecipeImport: false }));
+  });
+
+  it('treats a missing key as on', async () => {
+    const { notifyRecipeImport: _omit, ...rest } = DEFAULT_SETTINGS;
+    const onUpdate = renderModal(rest as Settings);
+    const toggle = await screen.findByRole('switch', { name: /Recipe imports/ });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ notifyRecipeImport: false }));
+  });
+
+  it('turns back on from off', async () => {
+    const onUpdate = renderModal({ ...DEFAULT_SETTINGS, notifyRecipeImport: false });
+    const toggle = await screen.findByRole('switch', { name: /Recipe imports/ });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ notifyRecipeImport: true }));
+  });
+});
+
+describe('SettingsModal - Import feature toggle', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('defaults featureImport to on', () => {
+    expect(DEFAULT_SETTINGS.featureImport).toBe(true);
+  });
+
+  it('offers an Import toggle that writes featureImport', async () => {
+    const onUpdate = renderModal(DEFAULT_SETTINGS);
+    const toggle = screen.getByRole('switch', { name: /^Import/ });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ featureImport: false }));
+  });
+
+  it('treats a missing key as on', () => {
+    const { featureImport: _omit, ...rest } = DEFAULT_SETTINGS;
+    renderModal(rest as Settings);
+    expect(screen.getByRole('switch', { name: /^Import/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('counts Import toward the at-least-one-tab rule', () => {
+    renderModal({
+      ...DEFAULT_SETTINGS,
+      featureMeals: false, featurePantry: false, featureGrocery: false, featureTravel: false, featureLists: false,
+    });
+    expect(screen.getByRole('switch', { name: /^Import/ })).toBeDisabled();
+  });
+
+  it('ignores a stale Import setting when the server has no import', () => {
+    renderModal({
+      ...DEFAULT_SETTINGS,
+      featureMeals: true, featurePantry: false, featureGrocery: false, featureTravel: false, featureLists: false,
+    }, vi.fn(), false);
+    expect(screen.getByRole('switch', { name: /^Meals/ })).toBeDisabled();
+  });
+
+  it('hides the Import and Recipe imports toggles when the server has no import', () => {
+    renderModal(DEFAULT_SETTINGS, vi.fn(), false);
+    expect(screen.queryByRole('switch', { name: /^Import/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Recipe imports/ })).not.toBeInTheDocument();
+  });
+});

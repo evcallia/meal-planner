@@ -1,0 +1,26 @@
+{
+  "contains_recipe": true,
+  "recipes": [
+    {
+      "name": "Lemon Chicken",
+      "page": "59",
+      "servings": "4",
+      "prep_time": "10 minutes",
+      "cook_time": "25 minutes",
+      "total_time": "35 minutes",
+      "description": null,
+      "ingredient_lines": [{"kind": "header", "text": "For the sauce"}, {"kind": "item", "text": "2 tbs honey"}, {"kind": "item", "text": "1 1/2 lb chicken thighs"}],
+      "ingredients": [
+        {"kind": "header", "text": "SAUCE"},
+        {"kind": "item", "text": "Honey"},
+        {"kind": "item", "text": "Chicken Thighs"}
+      ],
+      "steps": ["Whisk the sauce.", "Bake until done."],
+      "dish_photo": {"page": 1, "box": [0.1, 0.2, 0.9, 0.7]},
+      "categories": ["Main Dish"],
+      "tags": ["Chicken"],
+      "incomplete": false,
+      "notes": null
+    }
+  ]
+}

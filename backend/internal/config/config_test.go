@@ -301,3 +301,45 @@ func TestEnvVarsWinOverDotEnv(t *testing.T) {
 		t.Fatalf("PostgresHost = %q, want from-env (env beats .env)", s.PostgresHost)
 	}
 }
+
+func TestRecipeImportSettings(t *testing.T) {
+	for _, k := range []string{"MEALIE_URL", "MEALIE_API_TOKEN", "MEALIE_PUBLIC_URL", "RECIPE_IMPORT_DIR"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	s := Load(filepath.Join(t.TempDir(), "does-not-exist.env"))
+	if s.MealiePublicURL != "" || s.MealieURL != "" || s.RecipeImportDir != "" {
+		t.Fatalf("defaults wrong: %+v", s)
+	}
+	t.Setenv("MEALIE_URL", "https://mealie.example")
+	if s = Load(filepath.Join(t.TempDir(), "does-not-exist.env")); s.MealiePublicURL != "https://mealie.example" {
+		t.Fatalf("public URL should default to MEALIE_URL, got %q", s.MealiePublicURL)
+	}
+	t.Setenv("MEALIE_URL", "http://mealie:9000")
+	t.Setenv("MEALIE_API_TOKEN", "tok")
+	t.Setenv("MEALIE_PUBLIC_URL", "https://r.example")
+	t.Setenv("RECIPE_IMPORT_DIR", "/imports")
+	s = Load(filepath.Join(t.TempDir(), "does-not-exist.env"))
+	if s.MealieURL != "http://mealie:9000" || s.MealieToken != "tok" || s.MealiePublicURL != "https://r.example" ||
+		s.RecipeImportDir != "/imports" {
+		t.Fatalf("env not read: %+v", s)
+	}
+}
+
+func TestRecipeImportConfiguredNeedsAllThree(t *testing.T) {
+	full := Settings{RecipeImportDir: "/imports", MealieURL: "http://mealie:9000", MealieToken: "tok"}
+	if !full.RecipeImportConfigured() {
+		t.Fatal("all three set: want configured")
+	}
+	for name, mutate := range map[string]func(*Settings){
+		"no dir":   func(s *Settings) { s.RecipeImportDir = "" },
+		"no url":   func(s *Settings) { s.MealieURL = "" },
+		"no token": func(s *Settings) { s.MealieToken = "" },
+	} {
+		s := full
+		mutate(&s)
+		if s.RecipeImportConfigured() {
+			t.Errorf("%s: want not configured", name)
+		}
+	}
+}

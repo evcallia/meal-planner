@@ -22,7 +22,11 @@ import (
 	"mealplanner/internal/config"
 	"mealplanner/internal/db"
 	"mealplanner/internal/ical"
+	"mealplanner/internal/mealie"
 	"mealplanner/internal/metrics"
+	"mealplanner/internal/push"
+	"mealplanner/internal/recipeimport"
+	"mealplanner/internal/recipeimport/processor"
 	"mealplanner/internal/recipekeeper"
 )
 
@@ -199,6 +203,41 @@ func main() {
 		}
 	}
 
+	// Photo recipe import: files finished jobs into Mealie.
+	var cancelRecipeImport context.CancelFunc
+	if !settings.RecipeImportConfigured() {
+		if settings.RecipeImportDir != "" || settings.MealieURL != "" || settings.MealieToken != "" {
+			log.Printf("recipe import: needs RECIPE_IMPORT_DIR, MEALIE_URL and MEALIE_API_TOKEN; feature disabled")
+		}
+	} else {
+		riStore := recipeimport.Store{Root: settings.RecipeImportDir}
+		if err := riStore.Init(); err != nil {
+			log.Printf("recipe import: cannot prepare %s: %v; feature disabled", settings.RecipeImportDir, err)
+		} else {
+			application.RecipeImports = &riStore
+			application.MealiePublicURL = settings.MealiePublicURL
+			riProc := &processor.Processor{
+				Store:          recipeimport.Store{Root: settings.RecipeImportDir},
+				Mealie:         mealie.New(settings.MealieURL, settings.MealieToken, nil),
+				PublicURL:      settings.MealiePublicURL,
+				Interval:       3 * time.Second,
+				MaxMealieTries: 5,
+				Notify: func(n processor.Notice) {
+					if application.Push == nil {
+						return
+					}
+					application.Push.SendToUsers(map[string]bool{n.UserSub: true}, "recipe_import", push.Notification{
+						Title: n.Title, Body: n.Body, Tag: "recipe-import-" + n.JobID, URL: n.URL,
+					}, "", "")
+				},
+			}
+			var riCtx context.Context
+			riCtx, cancelRecipeImport = context.WithCancel(context.Background())
+			go riProc.Run(riCtx)
+			log.Printf("recipe import: processing %s", settings.RecipeImportDir)
+		}
+	}
+
 	addr := ":8000"
 	if v := os.Getenv("PORT"); v != "" {
 		addr = ":" + v
@@ -247,6 +286,9 @@ func main() {
 		application.Calendar.Shutdown()
 		if cancelRecipeKeeper != nil {
 			cancelRecipeKeeper()
+		}
+		if cancelRecipeImport != nil {
+			cancelRecipeImport()
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
