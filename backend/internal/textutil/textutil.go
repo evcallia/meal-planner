@@ -4,6 +4,7 @@
 package textutil
 
 import (
+	"html"
 	"regexp"
 	"strings"
 	"unicode"
@@ -56,8 +57,11 @@ func SplitNoteLines(notes string) []string {
 }
 
 // NormalizeLine mirrors days._normalize_line.
+// Entities are unescaped and whitespace runs collapsed: contentEditable stores
+// typed spaces as &nbsp;, and strings.Fields treats U+00A0 as a space.
 func NormalizeLine(line string) string {
-	return strings.ToLower(strings.TrimSpace(reTags.ReplaceAllString(line, "")))
+	text := html.UnescapeString(reTags.ReplaceAllString(line, ""))
+	return strings.ToLower(strings.Join(strings.Fields(text), " "))
 }
 
 // ItemizedCarrySimilarity is the minimum text similarity for an edited line
