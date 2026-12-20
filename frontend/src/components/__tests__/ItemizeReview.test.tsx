@@ -1,0 +1,132 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+
+const mockIngredients = vi.fn()
+const mockItemize = vi.fn()
+let online = true
+
+vi.mock('../../api/client', () => ({
+  getMealieIngredients: (...a: unknown[]) => mockIngredients(...a),
+  itemizeGroceries: (...a: unknown[]) => mockItemize(...a),
+}))
+vi.mock('../../hooks/useOnlineStatus', () => ({
+  useOnlineStatus: () => online,
+}))
+
+import { ItemizeReview, type ItemizeSelection } from '../ItemizeReview'
+
+const tacosMon: ItemizeSelection = { key: 'k1', recipeId: 'd4', name: 'Tacos', meal: { date: '2026-12-21', line_index: 0 } }
+const tacosWed: ItemizeSelection = { key: 'k2', recipeId: 'd4', name: 'Tacos', meal: { date: '2026-12-23', line_index: 2 } }
+const curry: ItemizeSelection = { key: 'k3', recipeId: 'a1', name: 'Curry' }
+
+const LINES: Record<string, string[]> = {
+  d4: ['1 lb ground beef', 'Red pepper', 'Tortillas'],
+  a1: ['Rice', 'use Dizzy Cook dressing'],
+}
+
+function renderReview(selections: ItemizeSelection[], onDone = vi.fn()) {
+  render(<ItemizeReview selections={selections} onBack={vi.fn()} onDone={onDone} />)
+  return { onDone }
+}
+
+function sentBody() {
+  expect(mockItemize).toHaveBeenCalledTimes(1)
+  return mockItemize.mock.calls[0][0] as { items: { name: string }[]; meals: { date: string; line_index: number }[] }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  online = true
+  mockIngredients.mockImplementation(async (id: string) => ({ lines: LINES[id] }))
+  mockItemize.mockResolvedValue([])
+})
+
+describe('ItemizeReview', () => {
+  it('shows one section per selection, even for the same recipe twice', async () => {
+    renderReview([tacosMon, tacosWed, curry])
+    await waitFor(() => expect(screen.getAllByDisplayValue('Tortillas')).toHaveLength(2))
+    await screen.findByDisplayValue('Rice')
+    expect(screen.getAllByRole('region')).toHaveLength(3)
+    expect(mockIngredients).toHaveBeenCalledTimes(3)
+    expect(screen.getByRole('button', { name: 'Add 8 items' })).toBeEnabled()
+  })
+
+  it('a failed section shows Retry and Add sends only the loaded lines', async () => {
+    mockIngredients.mockImplementation(async (id: string) => {
+      if (id === 'a1') throw new Error('502')
+      return { lines: LINES[id] }
+    })
+    const { onDone } = renderReview([tacosMon, curry])
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    await screen.findByDisplayValue('Tortillas')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    const body = sentBody()
+    expect(body.items).toEqual([{ name: '1 lb ground beef' }, { name: 'Red pepper' }, { name: 'Tortillas' }])
+    expect(body.meals).toEqual([{ date: '2026-12-21', line_index: 0 }])
+    expect(retry).toBeInTheDocument()
+  })
+
+  it('Retry reloads a failed section', async () => {
+    mockIngredients.mockRejectedValueOnce(new Error('502'))
+    renderReview([curry])
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByDisplayValue('Rice')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  })
+
+  it('sends the edited text', async () => {
+    renderReview([tacosMon])
+    fireEvent.change(await screen.findByDisplayValue('Red pepper'), { target: { value: 'Green pepper' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
+    await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+    expect(sentBody().items).toContainEqual({ name: 'Green pepper' })
+    expect(sentBody().items).not.toContainEqual({ name: 'Red pepper' })
+  })
+
+  it('does not send unticked or emptied lines', async () => {
+    renderReview([tacosMon])
+    const section = screen.getByRole('region')
+    await within(section).findByDisplayValue('Tortillas')
+    fireEvent.click(within(section).getAllByRole('checkbox')[0])
+    fireEvent.change(within(section).getByDisplayValue('Tortillas'), { target: { value: '  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 item' }))
+    await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+    expect(sentBody().items).toEqual([{ name: 'Red pepper' }])
+  })
+
+  it('sends every selected meal line with its date and line index', async () => {
+    const onDone = vi.fn()
+    mockItemize.mockResolvedValue([{ id: 's1', name: 'Produce', position: 0, items: [] }])
+    renderReview([tacosMon, tacosWed, curry], onDone)
+    await waitFor(() => expect(screen.getAllByDisplayValue('Tortillas')).toHaveLength(2))
+    await screen.findByDisplayValue('Rice')
+    fireEvent.click(screen.getByRole('button', { name: 'Add 8 items' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(sentBody().meals).toEqual([
+      { date: '2026-12-21', line_index: 0 },
+      { date: '2026-12-23', line_index: 2 },
+    ])
+    expect(onDone).toHaveBeenCalledWith([{ id: 's1', name: 'Produce', position: 0, items: [] }], 8, [
+      { date: '2026-12-21', line_index: 0 },
+      { date: '2026-12-23', line_index: 2 },
+    ])
+  })
+
+  it('keeps the review open with an error when adding fails', async () => {
+    mockItemize.mockRejectedValue(new Error('502'))
+    const { onDone } = renderReview([curry])
+    await screen.findByDisplayValue('Rice')
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it('offline: says itemizing needs a connection and disables Add', async () => {
+    online = false
+    renderReview([curry])
+    expect(screen.getByText(/needs a connection/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Add/ })).toBeDisabled()
+  })
+})

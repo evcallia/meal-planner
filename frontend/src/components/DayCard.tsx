@@ -5,6 +5,7 @@ import { linkHtml, lineRecipeId, recipeUrl, unlinkLine } from '../utils/mealieLi
 import { matchRecipes } from './RecipeSuggestions';
 import { MealItem } from './MealItem';
 import { decodeHtmlEntities } from '../utils/html';
+import { splitHtmlLines, joinHtmlLines } from '../utils/htmlLines';
 import { exitEditAnchored } from '../utils/exitEditAnchored';
 import { getEditHighlight } from '../utils/editHighlightColors';
 import { RichTextEditor } from './RichTextEditor';
@@ -74,32 +75,6 @@ const EVENT_COLORS: Record<string, { text: string; textDark: string; textStrong:
 
 function isHolidayEvent(event: { calendar_name?: string | null }): boolean {
   return event.calendar_name === 'US Holidays';
-}
-
-// Split HTML content into lines, preserving HTML tags within each line
-function splitHtmlLines(html: string): string[] {
-  // Replace <br>, <br/>, <br /> with newlines, then split
-  // Also handle <div> and <p> blocks which browsers sometimes use for new lines
-  const normalized = html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/div>\s*<div>/gi, '\n')
-    .replace(/<div>/gi, '\n')
-    .replace(/<\/div>/gi, '')
-    .replace(/<\/p>\s*<p[^>]*>/gi, '\n')
-    .replace(/<p[^>]*>/gi, '\n')
-    .replace(/<\/p>/gi, '');
-
-  return normalized.split('\n').filter(line => {
-    // Check if line has actual content (not just empty tags)
-    const textContent = line.replace(/<[^>]*>/g, '').trim();
-    return textContent.length > 0;
-  });
-}
-
-// Same shape CalendarView writes when it rewrites lines.
-function joinHtmlLines(lines: string[]): string {
-  if (lines.length <= 1) return lines[0] ?? '';
-  return lines.map((line, i) => i === 0 ? line : `<div>${line}</div>`).join('');
 }
 
 const AUTOSAVE_DEBOUNCE_MS = 1500;

@@ -3,7 +3,7 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 import { CalendarView, resetCalendarSessionLoaded, markCalendarSessionLoaded } from './components/CalendarView';
 import { PantryPanel } from './components/PantryPanel';
 import { MealIdeasPanel } from './components/MealIdeasPanel';
-import { GroceryListView } from './components/GroceryListView';
+import { GroceryListView, type GroceryMealie } from './components/GroceryListView';
 import { ListsView } from './components/ListsView';
 import { PackingListsView } from './components/PackingListsView';
 import { RecipeImportView } from './components/RecipeImportView';
@@ -471,6 +471,7 @@ function GroceryPage({
   unseenActivity,
   onShowActivity,
   updateAvailable,
+  mealie,
 }: {
   user: UserInfo;
   status: string;
@@ -481,6 +482,7 @@ function GroceryPage({
   unseenActivity?: number;
   onShowActivity?: () => void;
   updateAvailable?: boolean;
+  mealie?: GroceryMealie;
 }) {
   return (
     <>
@@ -511,6 +513,7 @@ function GroceryPage({
             ...(updates.hideRecipes !== undefined ? { groceryHideRecipes: updates.hideRecipes } : {}),
             ...(updates.sortBy !== undefined ? { grocerySortBy: updates.sortBy } : {}),
           })}
+          mealie={mealie}
         />
       </main>
     </>
@@ -722,6 +725,11 @@ function AppContent() {
     recipes: mealie.recipes,
     publicUrl: mealie.publicUrl,
   }), [settings.mealieRecipes, mealie.available, mealie.recipes, mealie.publicUrl]);
+  const groceryMealie = useMemo<GroceryMealie>(() => ({
+    enabled: canSuggestRecipes(settings.mealieRecipes, mealie.available),
+    recipes: mealie.recipes,
+    sync: mealie.sync,
+  }), [settings.mealieRecipes, mealie.available, mealie.recipes, mealie.sync]);
   const availablePages = ALL_PAGES.filter(p => p !== 'recipe-import' || recipeImportAvailable === true);
   const enabledPages = availablePages.filter(p => settings[PAGE_FEATURE_KEYS[p]] !== false);
   const visiblePages = enabledPages.length > 0 ? enabledPages : availablePages;
@@ -1702,6 +1710,7 @@ function AppContent() {
       {currentPage === 'grocery' && (
         <UndoProvider id="grocery">
           <GroceryPage
+            mealie={groceryMealie}
             user={user}
             status={status}
             pendingCount={pendingCount}

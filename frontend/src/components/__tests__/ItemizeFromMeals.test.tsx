@@ -1,0 +1,148 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+
+const mockGetDays = vi.fn()
+const mockIngredients = vi.fn()
+const mockItemize = vi.fn()
+let online = true
+
+vi.mock('../../api/client', () => ({
+  getDays: (...a: unknown[]) => mockGetDays(...a),
+  getMealieIngredients: (...a: unknown[]) => mockIngredients(...a),
+  itemizeGroceries: (...a: unknown[]) => mockItemize(...a),
+}))
+vi.mock('../../hooks/useOnlineStatus', () => ({
+  useOnlineStatus: () => online,
+}))
+
+import { ItemizeFromMeals } from '../ItemizeFromMeals'
+import { linkHtml } from '../../utils/mealieLink'
+import type { DayData } from '../../types'
+
+const recipes = [
+  { id: 'a1', slug: 'chicken-curry', name: 'Chicken Curry' },
+  { id: 'd4', slug: 'tacos', name: 'Tacos' },
+]
+const link = (i: number) => linkHtml(recipes[i], 'https://mealie.example')
+
+function dateStr(base: Date, offset: number): string {
+  const d = new Date(base)
+  d.setDate(d.getDate() + offset)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const TODAY = new Date(2026, 11, 19, 12)
+const notes: Record<string, { notes: string; items: { line_index: number; itemized: boolean }[] }> = {
+  [dateStr(TODAY, 0)]: { notes: `Leftovers<div>${link(1)}</div>`, items: [] },
+  [dateStr(TODAY, 2)]: { notes: `${link(0)}<div>${link(1)}</div>`, items: [{ line_index: 0, itemized: true }] },
+}
+
+function daysBetween(start: string, end: string): DayData[] {
+  const out: DayData[] = []
+  for (let i = 0; i < 60; i++) {
+    const date = dateStr(TODAY, i)
+    if (date < start) continue
+    if (date > end) break
+    const n = notes[date]
+    out.push({ date, events: [], meal_note: n ? { id: date, date, notes: n.notes, items: n.items, updated_at: '' } : null })
+  }
+  return out
+}
+
+function renderPicker(over: Partial<Parameters<typeof ItemizeFromMeals>[0]> = {}) {
+  const props = {
+    recipes,
+    sync: vi.fn().mockResolvedValue(true),
+    onClose: vi.fn(),
+    onAdded: vi.fn(),
+    ...over,
+  }
+  render(<ItemizeFromMeals {...props} />)
+  return props
+}
+
+function dayGroup(offset: number) {
+  return screen.getAllByTestId('itemize-day').find(el => el.getAttribute('data-date') === dateStr(TODAY, offset))!
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(TODAY)
+  online = true
+  mockGetDays.mockImplementation(async (s: string, e: string) => daysBetween(s, e))
+  mockIngredients.mockImplementation(async (id: string) => ({ lines: id === 'd4' ? ['Tortillas', 'Red pepper'] : ['Rice'] }))
+  mockItemize.mockResolvedValue([])
+})
+afterEach(() => { vi.useRealTimers() })
+
+describe('ItemizeFromMeals', () => {
+  it('shows today and the next 7 days, and Show more goes further', async () => {
+    const { sync } = renderPicker()
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+    expect(mockGetDays).toHaveBeenCalledWith(dateStr(TODAY, 0), dateStr(TODAY, 7))
+    expect(sync).toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(15))
+    expect(mockGetDays).toHaveBeenLastCalledWith(dateStr(TODAY, 8), dateStr(TODAY, 14))
+  })
+
+  it('nothing is ticked at first and plain lines cannot be ticked', async () => {
+    renderPicker()
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+    const today = within(dayGroup(0))
+    expect(today.getByRole('checkbox', { name: 'Leftovers' })).toBeDisabled()
+    expect(today.getByRole('checkbox', { name: 'Tacos' })).toBeEnabled()
+    for (const box of screen.getAllByRole('checkbox')) expect(box).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  })
+
+  it('an itemized line shows the indicator and stays selectable', async () => {
+    renderPicker()
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+    const day = within(dayGroup(2))
+    expect(day.getByText('Itemized')).toBeInTheDocument()
+    const box = day.getByRole('checkbox', { name: 'Chicken Curry' })
+    fireEvent.click(box)
+    expect(box).toBeChecked()
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+  })
+
+  it('search adds a recipe to the selection', async () => {
+    renderPicker()
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'chick' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Chicken Curry' }))
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByDisplayValue('Rice')).toBeInTheDocument()
+    expect(mockIngredients).toHaveBeenCalledWith('a1')
+  })
+
+  it('the same recipe on two days reviews twice and sends both meal lines', async () => {
+    const { onAdded } = renderPicker()
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+    fireEvent.click(within(dayGroup(0)).getByRole('checkbox', { name: 'Tacos' }))
+    fireEvent.click(within(dayGroup(2)).getByRole('checkbox', { name: 'Tacos' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+    await waitFor(() => expect(screen.getAllByDisplayValue('Tortillas')).toHaveLength(2))
+    expect(screen.getAllByRole('region')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Add 4 items' }))
+    await waitFor(() => expect(onAdded).toHaveBeenCalled())
+    expect(mockItemize.mock.calls[0][0].meals).toEqual([
+      { date: dateStr(TODAY, 0), line_index: 1 },
+      { date: dateStr(TODAY, 2), line_index: 1 },
+    ])
+  })
+
+  it('offline: says itemizing needs a connection and Next is disabled', async () => {
+    online = false
+    renderPicker()
+    expect(screen.getByText(/needs a connection/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  })
+})

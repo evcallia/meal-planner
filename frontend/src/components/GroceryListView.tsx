@@ -19,6 +19,9 @@ import { flashItems } from '../utils/recentFlash';
 import { toTitleCase } from '../utils/titleCase';
 import { parseServerDate } from '../utils/serverDate';
 import { parseQuantity } from '../utils/quantity';
+import type { MealieRecipe } from '../api/client';
+import { ItemizeFromMeals } from './ItemizeFromMeals';
+import type { ItemizeMealLine } from './ItemizeReview';
 
 // Re-exported for the store chips + existing importers; the constant itself
 // lives with the shared checklist parts.
@@ -44,6 +47,14 @@ interface GroceryListViewProps {
   hideRecipes?: boolean;
   sortBy?: 'manual' | 'alphabetical';
   onUpdateDisplayPrefs?: (updates: { groupBy?: 'category' | 'none' | 'recipe'; hideStores?: boolean; hideRecipes?: boolean; sortBy?: 'manual' | 'alphabetical' }) => void;
+  mealie?: GroceryMealie;
+}
+
+// "Add from meals" shows when enabled (setting on and Mealie available).
+export interface GroceryMealie {
+  enabled: boolean;
+  recipes: MealieRecipe[];
+  sync: (force?: boolean) => Promise<boolean>;
 }
 
 const EMPTY_FILTER: string[] = [];
@@ -88,6 +99,7 @@ export function GroceryListView({
   hideRecipes = false,
   sortBy = 'manual',
   onUpdateDisplayPrefs,
+  mealie,
 }: GroceryListViewProps) {
   const { sections, loading, mergeList, toggleItem, addItem, deleteItem, editItem, clearChecked, clearAll, reorderSections, reorderItems, reorderItemsGlobal, renameSection, deleteSection, createSection, moveItem, batchUpdateStoreId, itemDefaultsMap, removeItemDefault } = useGroceryList();
   const { stores, createStore, renameStore, removeStore, reorderStores } = useStores({
@@ -131,6 +143,26 @@ export function GroceryListView({
   }, [editingItemId]);
   const [newItemName, setNewItemName] = useState('');
   const [showClearMenu, setShowClearMenu] = useState(false);
+  const [showItemize, setShowItemize] = useState(false);
+  const [itemizeNotice, setItemizeNotice] = useState<string | null>(null);
+  const itemizeNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (itemizeNoticeTimer.current) clearTimeout(itemizeNoticeTimer.current); }, []);
+
+  // Applies the response as the realtime events would: the server skips them for this client.
+  const handleItemized = useCallback((result: GrocerySection[], added: number, meals: ItemizeMealLine[]) => {
+    setShowItemize(false);
+    window.dispatchEvent(new CustomEvent('meal-planner-realtime', {
+      detail: { type: 'grocery.updated', payload: { action: 'replaced', sections: result } },
+    }));
+    for (const m of meals) {
+      window.dispatchEvent(new CustomEvent('meal-planner-realtime', {
+        detail: { type: 'item.updated', payload: { date: m.date, line_index: m.line_index, itemized: true } },
+      }));
+    }
+    setItemizeNotice(`Added ${added} ${added === 1 ? 'item' : 'items'}`);
+    if (itemizeNoticeTimer.current) clearTimeout(itemizeNoticeTimer.current);
+    itemizeNoticeTimer.current = setTimeout(() => setItemizeNotice(null), 3000);
+  }, []);
   const selectedStoreIds = useMemo(() => new Set(selectedStores), [selectedStores]);
   const excludedStoreIds = useMemo(() => new Set(excludedStores), [excludedStores]);
   // When stores are hidden there is no chip UI to reveal or change the filter,
@@ -1074,6 +1106,14 @@ export function GroceryListView({
                   >
                     Paste a list
                   </button>
+                  {mealie?.enabled && (
+                    <button
+                      onClick={() => setShowItemize(true)}
+                      className="text-xs text-blue-500 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+                    >
+                      Add from meals
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -1086,6 +1126,14 @@ export function GroceryListView({
             >
               Add items
             </button>
+            {mealie?.enabled && (
+              <button
+                onClick={() => setShowItemize(true)}
+                className="flex-1 py-3 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
+              >
+                Add from meals
+              </button>
+            )}
 
             {/* Sort by store toggle */}
             {stores.length > 0 && !hideStores && (
@@ -1460,6 +1508,22 @@ export function GroceryListView({
                 hideRecipes={hideRecipes}
               />
             ))}
+          </div>
+        </div>
+      )}
+
+      {showItemize && mealie && (
+        <ItemizeFromMeals
+          recipes={mealie.recipes}
+          sync={mealie.sync}
+          onClose={() => setShowItemize(false)}
+          onAdded={handleItemized}
+        />
+      )}
+      {itemizeNotice && (
+        <div className="fixed top-3 left-1/2 z-60 pointer-events-none status-toast-in">
+          <div role="status" className="bg-emerald-500 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium">
+            {itemizeNotice}
           </div>
         </div>
       )}

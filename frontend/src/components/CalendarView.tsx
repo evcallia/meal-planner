@@ -25,6 +25,7 @@ import { useUndo } from '../contexts/UndoContext';
 import { scrollToElementWithOffset } from '../utils/scroll';
 import { isPerfEnabled, logDuration, logRenderDuration, perfNow } from '../utils/perf';
 import { decodeHtmlEntities } from '../utils/html';
+import { splitHtmlLines, joinHtmlLines } from '../utils/htmlLines';
 
 function formatDate(date: Date): string {
   // Use local date to avoid timezone issues (toISOString uses UTC)
@@ -38,30 +39,6 @@ function addDays(date: Date, days: number): Date {
   const result = new Date(date);
   result.setDate(result.getDate() + days);
   return result;
-}
-
-// Split HTML content into lines (same as DayCard)
-function splitHtmlLines(html: string): string[] {
-  const normalized = html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/div>\s*<div>/gi, '\n')
-    .replace(/<div>/gi, '\n')
-    .replace(/<\/div>/gi, '')
-    .replace(/<\/p>\s*<p[^>]*>/gi, '\n')
-    .replace(/<p[^>]*>/gi, '\n')
-    .replace(/<\/p>/gi, '');
-
-  return normalized.split('\n').filter(line => {
-    const textContent = line.replace(/<[^>]*>/g, '').trim();
-    return textContent.length > 0;
-  });
-}
-
-// Join lines back into HTML format
-function joinHtmlLines(lines: string[]): string {
-  if (lines.length === 0) return '';
-  if (lines.length === 1) return lines[0];
-  return lines.map((line, i) => i === 0 ? line : `<div>${line}</div>`).join('');
 }
 
 function ensureCalendarEventId(event: CalendarEvent | LocalCalendarEvent): CalendarEvent {
