@@ -339,6 +339,45 @@ func TestItemizeUsesItemDefaultSection(t *testing.T) {
 	}
 }
 
+// A remembered section that is not on the list is created at the end, once,
+// and reported so undo can remove it; so is "Uncategorized".
+func TestItemizeCreatesMissingRememberedSection(t *testing.T) {
+	ta := newItemizeApp(t)
+	seedGrocerySection(t, ta, "Dairy", 0)
+	ta.App.DB.Create(&models.ItemDefault{ItemName: "onion", SectionName: strp("Produce")})
+	ta.App.DB.Create(&models.ItemDefault{ItemName: "cilantro", SectionName: strp("produce")})
+	resp := itemize(t, ta, []string{"Onion", "Cilantro", "Mystery"}, nil)
+
+	var produce []models.GrocerySection
+	ta.App.DB.Where("LOWER(name) = ?", "produce").Find(&produce)
+	if len(produce) != 1 || produce[0].Name != "Produce" || produce[0].Position != 1 {
+		t.Fatalf("produce sections = %+v", produce)
+	}
+	for _, n := range []string{"Onion", "Cilantro"} {
+		if got := sectionName(t, ta, groceryRows(t, ta, n)[0]); got != "Produce" {
+			t.Errorf("%s section = %q", n, got)
+		}
+	}
+	var unc models.GrocerySection
+	ta.App.DB.First(&unc, "name = ?", "Uncategorized")
+	if unc.Position != 2 {
+		t.Errorf("uncategorized position = %d", unc.Position)
+	}
+	got, _ := resp.Obj()["created_sections"].([]any)
+	if len(got) != 2 || got[0] != produce[0].ID.String() || got[1] != unc.ID.String() {
+		t.Errorf("created_sections = %v", resp.Obj()["created_sections"])
+	}
+}
+
+func TestItemizeExistingSectionsAreNotReported(t *testing.T) {
+	ta := newItemizeApp(t)
+	seedGrocerySection(t, ta, "Uncategorized", 0)
+	resp := itemize(t, ta, []string{"Mystery"}, nil)
+	if got, ok := resp.Obj()["created_sections"].([]any); !ok || len(got) != 0 {
+		t.Errorf("created_sections = %v", resp.Obj()["created_sections"])
+	}
+}
+
 func TestItemizeSkipsBlankNames(t *testing.T) {
 	ta := newItemizeApp(t)
 	itemize(t, ta, []string{"", "   "}, nil)

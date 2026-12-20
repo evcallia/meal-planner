@@ -58,6 +58,7 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 	// created, bumped and marked are what an undo has to reverse.
 	added, bumpCount := 0, 0
 	created := []uuid.UUID{}
+	createdSections := []uuid.UUID{}
 	bumped := []itemizeBumped{}
 	marked := []itemizeMarked{}
 	isCreated := map[uuid.UUID]bool{}
@@ -97,9 +98,12 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 					return err
 				}
 			}
-			row, err = createItemizedRow(tx, name)
+			row, newSection, err := createItemizedRow(tx, name)
 			if err != nil {
 				return err
+			}
+			if newSection {
+				createdSections = append(createdSections, row.SectionID)
 			}
 			if err := linkMealieUnit(tx, batch, i, row.Name, it.RecipeID, it.RecipeName); err != nil {
 				return err
@@ -163,7 +167,7 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 	}
 	// marked lists only the meal lines that exist and were flagged.
 	httpx.WriteJSON(w, http.StatusOK, J{
-		"sections": result, "created": created, "bumped": bumped, "marked": marked, "batch": batch.String(),
+		"sections": result, "created": created, "created_sections": createdSections, "bumped": bumped, "marked": marked, "batch": batch.String(),
 	})
 }
 
@@ -269,27 +273,28 @@ func bumpUnchecked(tx *gorm.DB, open []*models.GroceryItem, name string) (*model
 }
 
 // createItemizedRow appends a one-unit row in the item's remembered section
-// (else "Uncategorized") with its remembered store.
-func createItemizedRow(tx *gorm.DB, name string) (*models.GroceryItem, error) {
-	sectionID, err := grocery.PlaceSection(tx, name, models.NowUTC())
+// (else "Uncategorized") with its remembered store; newSection reports that
+// the section was created for it.
+func createItemizedRow(tx *gorm.DB, name string) (row *models.GroceryItem, newSection bool, err error) {
+	sectionID, newSection, err := grocery.PlaceSection(tx, name, models.NowUTC())
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var maxPos, maxGlobal struct{ P int }
 	if err := tx.Model(&models.GroceryItem{}).Select("COALESCE(MAX(position), -1) AS p").
 		Where("section_id = ?", sectionID).Scan(&maxPos).Error; err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := tx.Model(&models.GroceryItem{}).
 		Select("COALESCE(MAX(global_position), -1) AS p").Scan(&maxGlobal).Error; err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	row := &models.GroceryItem{
+	row = &models.GroceryItem{
 		SectionID:      sectionID,
 		Name:           name,
 		Position:       maxPos.P + 1,
 		GlobalPosition: maxGlobal.P + 1,
 		StoreID:        storeDefaultFor(tx, name),
 	}
-	return row, tx.Create(row).Error
+	return row, newSection, tx.Create(row).Error
 }

@@ -4,6 +4,7 @@ package grocery
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,25 +61,34 @@ func DefaultSection(db *gorm.DB, name string) (uuid.UUID, bool) {
 
 // UncategorizedSection returns the "Uncategorized" section, appending it if missing.
 func UncategorizedSection(db *gorm.DB, now time.Time) (uuid.UUID, error) {
+	id, _, err := EnsureSection(db, "Uncategorized", now)
+	return id, err
+}
+
+// EnsureSection returns the section with this name (case-insensitive),
+// appending it after the last section if missing; created reports that.
+func EnsureSection(db *gorm.DB, name string, now time.Time) (id uuid.UUID, created bool, err error) {
 	var sec models.GrocerySection
-	if err := db.First(&sec, "LOWER(name) = LOWER(?)", "uncategorized").Error; err == nil {
-		return sec.ID, nil
+	if err := db.First(&sec, "LOWER(name) = LOWER(?)", name).Error; err == nil {
+		return sec.ID, false, nil
 	}
 	var maxPos struct{ P int }
 	db.Model(&models.GrocerySection{}).
 		Select("COALESCE(MAX(position), -1) AS p").Scan(&maxPos)
-	sec = models.GrocerySection{ID: models.NewID(), Name: "Uncategorized", Position: maxPos.P + 1, CreatedAt: now}
+	sec = models.GrocerySection{ID: models.NewID(), Name: name, Position: maxPos.P + 1, CreatedAt: now}
 	if err := db.Create(&sec).Error; err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, false, err
 	}
-	return sec.ID, nil
+	return sec.ID, true, nil
 }
 
 // PlaceSection picks the section for a new item: its remembered section,
-// else "Uncategorized".
-func PlaceSection(db *gorm.DB, name string, now time.Time) (uuid.UUID, error) {
-	if id, ok := DefaultSection(db, name); ok {
-		return id, nil
+// created if missing, else "Uncategorized"; created reports a new section.
+func PlaceSection(db *gorm.DB, name string, now time.Time) (uuid.UUID, bool, error) {
+	var def models.ItemDefault
+	if err := db.First(&def, "LOWER(item_name) = LOWER(?)", name).Error; err == nil &&
+		def.SectionName != nil && strings.TrimSpace(*def.SectionName) != "" {
+		return EnsureSection(db, strings.TrimSpace(*def.SectionName), now)
 	}
-	return UncategorizedSection(db, now)
+	return EnsureSection(db, "Uncategorized", now)
 }
