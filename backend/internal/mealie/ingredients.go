@@ -7,17 +7,34 @@ import (
 
 // RawIngredient is the subset of a Mealie recipeIngredient used to build a line.
 type RawIngredient struct {
-	Note    string                 `json:"note"`
-	Display string                 `json:"display"`
-	Title   string                 `json:"title"`
-	Food    *struct{ Name string } `json:"food"`
+	Note    string `json:"note"`
+	Display string `json:"display"`
+	Title   string `json:"title"`
+	Food    *Food  `json:"food"`
+}
+
+// Food is a parsed ingredient's food; Label is its shopping category, if set.
+type Food struct {
+	Name  string `json:"name"`
+	Label *Label `json:"label"`
+}
+
+// Label is a Mealie food label.
+type Label struct {
+	Name string `json:"name"`
+}
+
+// Line is one ingredient line and its food's label ("" when none).
+type Line struct {
+	Text  string
+	Label string
 }
 
 // IngredientLines turns Mealie ingredients into plain text lines. Display is
 // used only when a food is parsed (it is the rendered quantity+unit+food+note);
 // otherwise Note holds the raw text. Title is a section label and is ignored.
-func IngredientLines(ings []RawIngredient) []string {
-	out := []string{}
+func IngredientLines(ings []RawIngredient) []Line {
+	out := []Line{}
 	for _, ing := range ings {
 		line := strings.TrimSpace(ing.Note)
 		if ing.Food != nil && strings.TrimSpace(ing.Display) != "" {
@@ -26,7 +43,11 @@ func IngredientLines(ings []RawIngredient) []string {
 		if line == "" || isAllCapsHeader(line) {
 			continue
 		}
-		out = append(out, line)
+		l := Line{Text: line}
+		if ing.Food != nil && ing.Food.Label != nil {
+			l.Label = strings.TrimSpace(ing.Food.Label.Name)
+		}
+		out = append(out, l)
 	}
 	return out
 }

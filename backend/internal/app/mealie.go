@@ -23,7 +23,7 @@ const (
 // MealieReader is the part of the Mealie client the app uses.
 type MealieReader interface {
 	ListRecipes(ctx context.Context) ([]mealie.RecipeSummary, error)
-	RecipeIngredients(ctx context.Context, slug string) ([]string, error)
+	RecipeIngredients(ctx context.Context, slug string) ([]mealie.Line, error)
 }
 
 func (a *App) now() time.Time {
@@ -72,10 +72,12 @@ func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ 
 		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
 		return
 	}
-	if lines == nil {
-		lines = []string{}
+	texts, labels := []string{}, []string{}
+	for _, l := range lines {
+		texts = append(texts, l.Text)
+		labels = append(labels, l.Label)
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"lines": lines})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"lines": texts, "labels": labels})
 }
 
 // handleMealieSync refreshes the name table; a sync within the throttle

@@ -38,6 +38,7 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 			Name       string `json:"name"`
 			RecipeID   string `json:"recipe_id"`
 			RecipeName string `json:"recipe_name"`
+			Category   string `json:"category"`
 		} `json:"items"`
 		Meals []itemizeMeal `json:"meals"`
 	}
@@ -98,7 +99,7 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 					return err
 				}
 			}
-			row, newSection, err := createItemizedRow(tx, name)
+			row, newSection, err := createItemizedRow(tx, name, it.Category)
 			if err != nil {
 				return err
 			}
@@ -272,11 +273,11 @@ func bumpUnchecked(tx *gorm.DB, open []*models.GroceryItem, name string) (*model
 	return nil, nil, nil
 }
 
-// createItemizedRow appends a one-unit row in the item's remembered section
-// (else "Uncategorized") with its remembered store; newSection reports that
-// the section was created for it.
-func createItemizedRow(tx *gorm.DB, name string) (row *models.GroceryItem, newSection bool, err error) {
-	sectionID, newSection, err := grocery.PlaceSection(tx, name, "", models.NowUTC())
+// createItemizedRow appends a one-unit row in the item's remembered section,
+// else its source category, else "Uncategorized", with its remembered store;
+// newSection reports that the section was created for it.
+func createItemizedRow(tx *gorm.DB, name, category string) (row *models.GroceryItem, newSection bool, err error) {
+	sectionID, newSection, err := grocery.PlaceSection(tx, name, category, models.NowUTC())
 	if err != nil {
 		return nil, false, err
 	}

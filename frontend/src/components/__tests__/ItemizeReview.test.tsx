@@ -101,6 +101,22 @@ describe('ItemizeReview', () => {
     expect(sentBody().items).not.toContainEqual(tacos('Red pepper'))
   })
 
+  it("sends each line's Mealie label as its category, kept through an edit", async () => {
+    mockIngredients.mockResolvedValue({ lines: ['1 onion', '2 eggs', 'Salt'], labels: ['Produce', '', ''] })
+    renderReview([tacosMon])
+    fireEvent.change(await screen.findByDisplayValue('1 onion'), { target: { value: 'Red onion' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
+    await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+    expect(sentBody().items).toEqual([{ ...tacos('Red onion'), category: 'Produce' }, tacos('2 eggs'), tacos('Salt')])
+  })
+
+  it('sends no category when the server returns no labels', async () => {
+    renderReview([tacosMon])
+    fireEvent.click(await screen.findByRole('button', { name: 'Add 3 items' }))
+    await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+    expect(sentBody().items.every(i => !('category' in i))).toBe(true)
+  })
+
   it('does not send unticked or emptied lines', async () => {
     renderReview([tacosMon])
     const section = screen.getByRole('region')

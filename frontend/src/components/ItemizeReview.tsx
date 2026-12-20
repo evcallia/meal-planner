@@ -18,6 +18,8 @@ export interface ItemizeSelection {
 interface ReviewLine {
   text: string;
   ticked: boolean;
+  // Mealie's food label for the original line; kept when the text is edited.
+  label: string;
 }
 
 type SectionState =
@@ -50,8 +52,9 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   const load = useCallback((sel: ItemizeSelection) => {
     setStates(prev => ({ ...prev, [sel.key]: { status: 'loading' } }));
     getMealieIngredients(sel.recipeId)
-      .then(({ lines }) => {
-        setStates(prev => ({ ...prev, [sel.key]: { status: 'loaded', lines: lines.map(text => ({ text, ticked: true })) } }));
+      .then(({ lines, labels }) => {
+        const loaded = lines.map((text, i) => ({ text, ticked: true, label: labels?.[i]?.trim() ?? '' }));
+        setStates(prev => ({ ...prev, [sel.key]: { status: 'loaded', lines: loaded } }));
       })
       .catch((err: unknown) => {
         const status = err instanceof ApiError && err.status === 404 ? 'gone' : 'error';
@@ -79,6 +82,7 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   // Each line is attributed to the recipe it was reviewed under, edited or not.
   const items = loaded.flatMap(({ sel, lines }) => lines.filter(isSent).map(l => ({
     name: l.text.trim(), recipe_id: sel.recipeId, recipe_name: sel.name,
+    ...(l.label ? { category: l.label } : {}),
   })));
   const meals = loaded.flatMap(({ sel }) => (sel.meal ? [sel.meal] : []));
   const count = items.length;

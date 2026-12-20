@@ -166,8 +166,8 @@ func (c *Client) ListRecipes(ctx context.Context) ([]RecipeSummary, error) {
 	return nil, fmt.Errorf("mealie list recipes: more than %d pages", maxListPages)
 }
 
-// RecipeIngredients returns the recipe's ingredients as text lines.
-func (c *Client) RecipeIngredients(ctx context.Context, slug string) ([]string, error) {
+// RecipeIngredients returns the recipe's ingredients as text lines with labels.
+func (c *Client) RecipeIngredients(ctx context.Context, slug string) ([]Line, error) {
 	var res struct {
 		Ingredients []RawIngredient `json:"recipeIngredient"`
 	}

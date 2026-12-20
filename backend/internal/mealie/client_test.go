@@ -540,7 +540,7 @@ func TestRecipeIngredientsParsesRecipe(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"recipeIngredient":[
-			{"note":"diced","display":"1 red pepper diced","food":{"name":"red pepper"}},
+			{"note":"diced","display":"1 red pepper diced","food":{"name":"red pepper","label":{"name":"Produce"}}},
 			{"note":"Salt","display":"Salt","food":null},
 			{"title":"Sauce","note":"","display":""}]}`))
 	}}
@@ -549,7 +549,7 @@ func TestRecipeIngredientsParsesRecipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0] != "1 red pepper diced" || got[1] != "Salt" {
+	if len(got) != 2 || got[0] != (Line{Text: "1 red pepper diced", Label: "Produce"}) || got[1] != (Line{Text: "Salt"}) {
 		t.Fatalf("got %v", got)
 	}
 }

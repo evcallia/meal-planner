@@ -15,7 +15,7 @@ type fakeMealie struct {
 	recipes     []mealie.RecipeSummary
 	err         error
 	calls       int
-	ingredients []string
+	ingredients []mealie.Line
 	ingErr      error
 	gotSlug     string
 }
@@ -25,7 +25,7 @@ func (f *fakeMealie) ListRecipes(context.Context) ([]mealie.RecipeSummary, error
 	return f.recipes, f.err
 }
 
-func (f *fakeMealie) RecipeIngredients(_ context.Context, slug string) ([]string, error) {
+func (f *fakeMealie) RecipeIngredients(_ context.Context, slug string) ([]mealie.Line, error) {
 	f.gotSlug = slug
 	return f.ingredients, f.ingErr
 }

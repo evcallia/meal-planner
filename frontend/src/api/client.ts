@@ -976,8 +976,9 @@ export async function syncMealieRecipes(force: boolean = false): Promise<{ synce
   return fetchAPI<{ synced: boolean; count: number }>(`/mealie/recipes/sync${force ? '?force=1' : ''}`, { method: 'POST' });
 }
 
-export async function getMealieIngredients(id: string): Promise<{ lines: string[] }> {
-  return fetchAPI<{ lines: string[] }>(`/mealie/recipes/${encodeURIComponent(id)}/ingredients`);
+// labels[i] is lines[i]'s Mealie food label ("" for none); older servers omit it.
+export async function getMealieIngredients(id: string): Promise<{ lines: string[]; labels?: string[] }> {
+  return fetchAPI<{ lines: string[]; labels?: string[] }>(`/mealie/recipes/${encodeURIComponent(id)}/ingredients`);
 }
 
 // created/bumped/marked/batch are what undo reverses; marked holds only the meal lines that exist.
@@ -998,7 +999,7 @@ export async function setItemizeAttribution(batch: string, undone: boolean): Pro
 }
 
 export async function itemizeGroceries(body: {
-  items: { name: string; recipe_id: string; recipe_name: string }[];
+  items: { name: string; recipe_id: string; recipe_name: string; category?: string }[];
   meals: { date: string; line_index: number }[];
 }): Promise<ItemizeResult> {
   return fetchAPI<ItemizeResult>('/grocery/itemize', { method: 'POST', body: JSON.stringify(body) });

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"mealplanner/internal/mealie"
 	"mealplanner/internal/models"
 )
 
@@ -369,6 +370,42 @@ func TestItemizeCreatesMissingRememberedSection(t *testing.T) {
 	}
 }
 
+// With no remembered section the item's source category is used, created if
+// missing; a remembered section still wins; neither is written back.
+func TestItemizeUsesCategoryWhenNothingRemembered(t *testing.T) {
+	ta := newItemizeApp(t)
+	seedGrocerySection(t, ta, "Dairy", 0)
+	ta.App.DB.Create(&models.ItemDefault{ItemName: "onion", SectionName: strp("Dairy")})
+	resp := ta.POST("/api/grocery/itemize", map[string]any{
+		"items": []map[string]any{
+			{"name": "Basil", "category": " Herbs "},
+			{"name": "Onion", "category": "Vegetables"},
+			{"name": "Mystery", "category": ""},
+		},
+		"meals": []map[string]any{},
+	})
+	if resp.Status != 200 {
+		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
+	}
+	for name, want := range map[string]string{"Basil": "Herbs", "Onion": "Dairy", "Mystery": "Uncategorized"} {
+		if got := sectionName(t, ta, groceryRows(t, ta, name)[0]); got != want {
+			t.Errorf("%s section = %q, want %q", name, got, want)
+		}
+	}
+	var n int64
+	ta.App.DB.Model(&models.GrocerySection{}).Where("name = ?", "Vegetables").Count(&n)
+	if n != 0 {
+		t.Error("Vegetables created though onion has a remembered section")
+	}
+	if got, _ := resp.Obj()["created_sections"].([]any); len(got) != 2 {
+		t.Errorf("created_sections = %v", got)
+	}
+	ta.App.DB.Model(&models.ItemDefault{}).Where("item_name = ?", "basil").Count(&n)
+	if n != 0 {
+		t.Error("itemize wrote an item default")
+	}
+}
+
 func TestItemizeExistingSectionsAreNotReported(t *testing.T) {
 	ta := newItemizeApp(t)
 	seedGrocerySection(t, ta, "Uncategorized", 0)
@@ -430,7 +467,7 @@ func TestItemizeDetail(t *testing.T) {
 
 func TestIngredientsResolvesSlugById(t *testing.T) {
 	ta := newTestApp(t)
-	f := &fakeMealie{ingredients: []string{"1 onion", "2 limes"}}
+	f := &fakeMealie{ingredients: []mealie.Line{{Text: "1 onion", Label: "Produce"}, {Text: "2 limes"}}}
 	enableMealie(t, ta, f)
 	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "tacos-v2", Name: "Tacos"})
 
@@ -439,7 +476,9 @@ func TestIngredientsResolvesSlugById(t *testing.T) {
 		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
 	}
 	lines, _ := resp.Obj()["lines"].([]any)
-	if f.gotSlug != "tacos-v2" || len(lines) != 2 || lines[1] != "2 limes" {
+	labels, _ := resp.Obj()["labels"].([]any)
+	if f.gotSlug != "tacos-v2" || len(lines) != 2 || lines[1] != "2 limes" ||
+		len(labels) != 2 || labels[0] != "Produce" || labels[1] != "" {
 		t.Errorf("slug = %q body = %s", f.gotSlug, resp.Body)
 	}
 }
@@ -448,7 +487,7 @@ func TestIngredientsEmptyIsList(t *testing.T) {
 	ta := newTestApp(t)
 	enableMealie(t, ta, &fakeMealie{})
 	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "tacos", Name: "Tacos"})
-	if resp := ta.GET("/api/mealie/recipes/r1/ingredients"); string(resp.Body) != `{"lines":[]}`+"\n" {
+	if resp := ta.GET("/api/mealie/recipes/r1/ingredients"); string(resp.Body) != `{"labels":[],"lines":[]}`+"\n" {
 		t.Errorf("body = %q", resp.Body)
 	}
 }
