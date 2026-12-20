@@ -957,3 +957,32 @@ export async function listRecipeImports(): Promise<RecipeImportJob[]> {
 export async function retryRecipeImport(id: string): Promise<void> {
   return fetchAPI<void>(`/recipe-imports/${encodeURIComponent(id)}/retry`, { method: 'POST' });
 }
+
+export interface MealieRecipe {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+export async function getMealieStatus(): Promise<{ enabled: boolean; public_url: string }> {
+  return fetchAPI<{ enabled: boolean; public_url: string }>('/mealie/status');
+}
+
+export async function listMealieRecipes(): Promise<MealieRecipe[]> {
+  return fetchAPI<MealieRecipe[]>('/mealie/recipes');
+}
+
+export async function syncMealieRecipes(force: boolean = false): Promise<{ synced: boolean; count: number }> {
+  return fetchAPI<{ synced: boolean; count: number }>(`/mealie/recipes/sync${force ? '?force=1' : ''}`, { method: 'POST' });
+}
+
+export async function getMealieIngredients(id: string): Promise<{ lines: string[] }> {
+  return fetchAPI<{ lines: string[] }>(`/mealie/recipes/${encodeURIComponent(id)}/ingredients`);
+}
+
+export async function itemizeGroceries(body: {
+  items: { name: string }[];
+  meals: { date: string; line_index: number }[];
+}): Promise<GrocerySection[]> {
+  return fetchAPI<GrocerySection[]>('/grocery/itemize', { method: 'POST', body: JSON.stringify(body) });
+}

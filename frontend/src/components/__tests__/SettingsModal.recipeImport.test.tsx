@@ -107,3 +107,34 @@ describe('SettingsModal - Import feature toggle', () => {
     expect(screen.queryByRole('switch', { name: /Recipe imports/ })).not.toBeInTheDocument();
   });
 });
+
+describe('SettingsModal - Mealie recipes toggle', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  function renderMealie(mealieAvailable: boolean, onSyncMealie = vi.fn(() => Promise.resolve())) {
+    const onUpdate = vi.fn();
+    render(
+      <SettingsModal settings={DEFAULT_SETTINGS} onUpdate={onUpdate} onClose={vi.fn()} isDark={false} onToggleDarkMode={vi.fn()} mealieAvailable={mealieAvailable} onSyncMealie={onSyncMealie} />
+    );
+    screen.getAllByTestId('settings-section-toggle').forEach(btn => fireEvent.click(btn));
+    return { onUpdate, onSyncMealie };
+  }
+
+  it('defaults mealieRecipes to off', () => {
+    expect(DEFAULT_SETTINGS.mealieRecipes).toBe(false);
+  });
+
+  it('is hidden when Mealie is unavailable', () => {
+    renderMealie(false);
+    expect(screen.queryByText('Mealie recipes')).toBeNull();
+    expect(screen.queryByText('Sync recipes now')).toBeNull();
+  });
+
+  it('toggles the setting and syncs on demand', async () => {
+    const { onUpdate, onSyncMealie } = renderMealie(true);
+    fireEvent.click(screen.getByRole('switch', { name: /Mealie recipes/ }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ mealieRecipes: true }));
+    fireEvent.click(screen.getByText('Sync recipes now'));
+    await waitFor(() => expect(onSyncMealie).toHaveBeenCalled());
+  });
+});

@@ -13,6 +13,8 @@ export interface Settings {
   featureTravel: boolean;
   // Only offered when the server is configured for photo import.
   featureImport: boolean;
+  // Link meals to Mealie recipes. Only offered when the server has Mealie configured.
+  mealieRecipes: boolean;
   showItemizedColumn: boolean;
   showMealIdeas: boolean;
   compactView: boolean;
@@ -92,6 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   featureLists: true,
   featureTravel: true,
   featureImport: true,
+  mealieRecipes: false,
   showItemizedColumn: true,
   showMealIdeas: true,
   compactView: false,

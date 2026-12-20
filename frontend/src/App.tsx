@@ -22,6 +22,7 @@ import { useVisualViewportPin } from './hooks/useVisualViewportPin';
 import { useActivity } from './hooks/useActivity';
 import { useRecipeKeeperStatus } from './hooks/useRecipeKeeperStatus';
 import { useRecipeImportAvailable } from './hooks/useRecipeImportAvailable';
+import { useMealie } from './hooks/useMealie';
 import { ensurePushSubscription } from './utils/push';
 import { claimStaleUpdate } from './utils/appUpdate';
 import { getCurrentUser, logout, getDays, getEvents, updateNotes, getGroceryList, getItemDefaults, getStores as getStoresAPI, getPantryList, getMealIdeas, getHiddenCalendarEvents, refreshCalendarCache, getTrackerLists, getPackingLists } from './api/client';
@@ -711,6 +712,7 @@ function AppContent() {
   // an all-off state (bad synced data) falls back to everything — the UI
   // guarantees at least one, but settings arrive from other devices too.
   const recipeImportAvailable = useRecipeImportAvailable(!!user);
+  const mealie = useMealie(!!user, settings.mealieRecipes === true);
   const availablePages = ALL_PAGES.filter(p => p !== 'recipe-import' || recipeImportAvailable === true);
   const enabledPages = availablePages.filter(p => settings[PAGE_FEATURE_KEYS[p]] !== false);
   const visiblePages = enabledPages.length > 0 ? enabledPages : availablePages;
@@ -1774,6 +1776,8 @@ function AppContent() {
           onRecipeKeeperStatusChange={recipeKeeper.applyStatus}
           onRefreshRecipeKeeperStatus={recipeKeeper.refresh}
           recipeImportAvailable={recipeImportAvailable === true}
+          mealieAvailable={mealie.available === true}
+          onSyncMealie={() => mealie.sync(true)}
         />
       )}
 

@@ -107,6 +107,7 @@ vi.mock('../api/client', () => ({
   getItemDefaults: vi.fn(() => Promise.resolve([])),
   refreshCalendarCache: vi.fn(() => Promise.resolve({ message: '' })),
   getRecipeImportStatus: vi.fn(() => Promise.resolve({ enabled: false })),
+  getMealieStatus: vi.fn(() => Promise.resolve({ enabled: false, public_url: '' })),
 }));
 
 vi.mock('../db', () => ({

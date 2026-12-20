@@ -51,6 +51,9 @@ interface SettingsModalProps {
   // Server is configured for photo import; gates the Import tab toggle and
   // its notification toggle.
   recipeImportAvailable?: boolean;
+  // Server has Mealie configured; gates the Mealie recipes toggle and sync button.
+  mealieAvailable?: boolean;
+  onSyncMealie?: () => Promise<void>;
 }
 
 interface EnrichedPendingChange extends PendingChange {
@@ -558,7 +561,7 @@ function RecipeKeeperSettings({ status, onStatusChange, onRefresh }: {
   );
 }
 
-export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDarkMode, accountName, onLogout, pendingCount, onClearPendingChanges, onFetchPendingChanges, onGetSyncErrors, onSkipPendingChange, recipeKeeperStatus, onRecipeKeeperStatusChange, onRefreshRecipeKeeperStatus, recipeImportAvailable = false }: SettingsModalProps) {
+export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDarkMode, accountName, onLogout, pendingCount, onClearPendingChanges, onFetchPendingChanges, onGetSyncErrors, onSkipPendingChange, recipeKeeperStatus, onRecipeKeeperStatusChange, onRefreshRecipeKeeperStatus, recipeImportAvailable = false, mealieAvailable = false, onSyncMealie }: SettingsModalProps) {
   const [cacheStatus, setCacheStatus] = useState<CalendarCacheStatus | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
@@ -572,6 +575,7 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
+  const [syncingMealie, setSyncingMealie] = useState(false);
 
   // The master notifications state is this device's push subscription
   useEffect(() => {
@@ -892,6 +896,29 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
                 );
               });
             })()}
+            {mealieAvailable && (
+              <>
+                <NotifyToggle
+                  label="Mealie recipes"
+                  description="Link meals to Mealie recipes and add their ingredients to the grocery list"
+                  checked={settings.mealieRecipes === true}
+                  onChange={() => onUpdate({ mealieRecipes: settings.mealieRecipes !== true })}
+                />
+                {onSyncMealie && (
+                  <button
+                    type="button"
+                    disabled={syncingMealie}
+                    onClick={async () => {
+                      setSyncingMealie(true);
+                      try { await onSyncMealie(); } finally { setSyncingMealie(false); }
+                    }}
+                    className="text-sm text-blue-600 dark:text-blue-400 disabled:opacity-50"
+                  >
+                    {syncingMealie ? 'Syncing...' : 'Sync recipes now'}
+                  </button>
+                )}
+              </>
+            )}
           </div>
           </SettingsSection>
           <SettingsSection title="Appearance">
