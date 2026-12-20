@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -341,6 +342,55 @@ func TestUploadCapsActiveJobs(t *testing.T) {
 	other := ta.LoginAs("other-user", "o@example.com", "Other")
 	if resp := uploadWith(t, ta, nil, other); resp.Status != 202 {
 		t.Errorf("other user status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestUploadCapCountsInFlightUploads(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	img := [][]byte{jpegBytes(t, 8, 8)}
+	for i := 0; i < importMaxActive-1; i++ {
+		if _, err := store.Enqueue(recipeimport.JobMeta{UserSub: TestSub}, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, _ := mw.CreateFormFile("images", "a.jpg")
+	_, _ = fw.Write(jpegBytes(t, 8, 8))
+	_ = mw.Close()
+	pr, pw := io.Pipe()
+	req := httptest.NewRequest("POST", "/api/recipe-imports", pr)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.AddCookie(ta.Cookie)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() { ta.h.ServeHTTP(rec, req); close(done) }()
+	raw := body.Bytes()
+	// The pipe write returns only once the handler is reading the body.
+	if _, err := pw.Write(raw[:10]); err != nil {
+		t.Fatal(err)
+	}
+	if resp := ta.upload(t, "", images(t, 1)...); resp.Status != 429 {
+		t.Errorf("concurrent upload status = %d: %s", resp.Status, resp.Body)
+	}
+	pw.Write(raw[10:])
+	pw.Close()
+	<-done
+	if rec.Code != 202 {
+		t.Errorf("first upload status = %d: %s", rec.Code, rec.Body)
+	}
+	if resp := ta.upload(t, "", images(t, 1)...); resp.Status != 429 {
+		t.Errorf("after completion status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func TestOversizeImageMessageMatchesLimit(t *testing.T) {
+	ta := newTestApp(t)
+	enableRecipeImport(t, ta)
+	resp := ta.upload(t, "", filePart{"images", make([]byte, importMaxImage+1)})
+	if resp.Status != 413 || !strings.Contains(string(resp.Body), "3.5 MB") {
+		t.Errorf("status = %d: %s", resp.Status, resp.Body)
 	}
 }
 

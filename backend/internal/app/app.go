@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -40,6 +41,9 @@ type App struct {
 	// FreeBytes reports free space for a path; tests replace it.
 	FreeBytes func(path string) (uint64, error)
 	oidc      *oidcClient
+
+	importMu       sync.Mutex
+	importInFlight map[string]int // uploads past the cap check, by user sub
 
 	loginLimiter *loginLimiter
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/jpeg" // registers the decoder for image.DecodeConfig
 	"io"
@@ -90,7 +91,7 @@ func readImportForm(r *http.Request) (images [][]byte, book string, status int, 
 				return nil, "", http.StatusBadRequest, "Malformed multipart body"
 			}
 			if len(data) > importMaxImage {
-				return nil, "", http.StatusRequestEntityTooLarge, "Image larger than 10 MB"
+				return nil, "", http.StatusRequestEntityTooLarge, fmt.Sprintf("Image larger than %.1f MB", float64(importMaxImage)/(1<<20))
 			}
 			images = append(images, data)
 		case "book":
@@ -123,23 +124,52 @@ func validImportJPEG(data []byte) bool {
 	return int64(cfg.Width)*int64(cfg.Height) <= importMaxPixels
 }
 
-func (a *App) handleRecipeImportUpload(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
+// beginImport reserves an upload slot for sub; in-flight uploads count
+// toward the active cap. The job list is read under the lock so a finished
+// upload is always seen either as a job or as in flight.
+func (a *App) beginImport(sub string) (ok bool, err error) {
+	a.importMu.Lock()
+	defer a.importMu.Unlock()
 	jobs, err := a.RecipeImports.List()
+	if err != nil {
+		return false, err
+	}
+	active := a.importInFlight[sub]
+	for _, j := range jobs {
+		if j.Meta.UserSub == sub && (j.State == "queued" || j.State == "reading" || j.State == "creating") {
+			active++
+		}
+	}
+	if active >= importMaxActive {
+		return false, nil
+	}
+	if a.importInFlight == nil {
+		a.importInFlight = map[string]int{}
+	}
+	a.importInFlight[sub]++
+	return true, nil
+}
+
+func (a *App) endImport(sub string) {
+	a.importMu.Lock()
+	defer a.importMu.Unlock()
+	if a.importInFlight[sub]--; a.importInFlight[sub] <= 0 {
+		delete(a.importInFlight, sub)
+	}
+}
+
+func (a *App) handleRecipeImportUpload(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
+	ok, err := a.beginImport(user.Sub)
 	if err != nil {
 		log.Printf("recipe import: list failed: %v", err)
 		httpx.Detail(w, http.StatusInternalServerError, "Could not queue import")
 		return
 	}
-	active := 0
-	for _, j := range jobs {
-		if j.Meta.UserSub == user.Sub && (j.State == "queued" || j.State == "reading" || j.State == "creating") {
-			active++
-		}
-	}
-	if active >= importMaxActive {
+	if !ok {
 		httpx.Detail(w, http.StatusTooManyRequests, "Too many imports in progress")
 		return
 	}
+	defer a.endImport(user.Sub)
 	free := a.FreeBytes
 	if free == nil {
 		free = statfsFree
