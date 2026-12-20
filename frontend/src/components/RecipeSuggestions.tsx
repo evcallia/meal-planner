@@ -36,9 +36,8 @@ const MIN_HEIGHT = 120;
 
 interface Placement { left: number; width: number; top: number; above: boolean; maxHeight: number }
 
-// Under the anchor; above it when the visible space below is too short.
-// Above is top + translate, not bottom: bottom would depend on window.innerHeight,
-// which the iOS keyboard leaves out of step with the visual viewport.
+// Under the anchor; above it (top + translateY(-100%)) when the visible space
+// below is too short. Measured against visualViewport, not window.innerHeight.
 function place(anchor: HTMLElement): Placement {
   const r = anchor.getBoundingClientRect();
   const vv = window.visualViewport;

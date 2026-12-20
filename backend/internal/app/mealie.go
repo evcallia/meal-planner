@@ -96,8 +96,7 @@ func (a *App) handleMealieSync(w http.ResponseWriter, r *http.Request, _ *sessio
 		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
 		return
 	}
-	// An empty answer over a filled table is kept: a token or permission change
-	// would otherwise unlink every meal line.
+	// An empty answer over a filled table keeps the table and reports synced=false.
 	if len(list) == 0 {
 		var n int64
 		if err := a.DB.Model(&models.MealieRecipe{}).Count(&n).Error; err != nil {
