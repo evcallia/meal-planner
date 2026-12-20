@@ -214,48 +214,60 @@ func derefOr(p *string, fallback string) string {
 	return *p
 }
 
-// createRow makes a grocery row for a newly-seen RK item. Section placement is
-// resolved once, in priority order: MP's own learned default, then RK's category
-// name — creating that section if MP doesn't already have one — then
-// Uncategorized only when RK has no category for the item at all.
+// createRow makes a grocery row for a newly-seen RK item, placed in the
+// remembered section, else RK's category, else Uncategorized, each created if
+// missing. Section and row are saved together or not at all.
 func (r *Reconciler) createRow(in ShoppingListItem) (*models.GroceryItem, error) {
-	sectionID, err := r.placeSection(in.Name)
+	category, _ := r.rkCategoryForItem(in.Name)
+	var item *models.GroceryItem
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
+		sectionID, err := r.placeSection(tx, in.Name, category)
+		if err != nil {
+			log.Printf("recipekeeper: placing %q failed, using Uncategorized: %v", in.Name, err)
+			if sectionID, err = grocery.UncategorizedSection(tx, r.now()); err != nil {
+				return err
+			}
+		}
+		var maxPos struct{ P int }
+		tx.Model(&models.GroceryItem{}).
+			Select("COALESCE(MAX(position), -1) AS p").
+			Where("section_id = ?", sectionID).Scan(&maxPos)
+
+		item = &models.GroceryItem{
+			ID:        models.NewID(),
+			SectionID: sectionID,
+			Name:      in.Name,
+			Checked:   in.IsChecked,
+			Position:  maxPos.P + 1,
+			CreatedAt: r.now(),
+			UpdatedAt: r.now(),
+		}
+		// A brand-new row represents exactly one unit.
+		grocery.SetQuantity(item, 1)
+
+		var def models.ItemDefault
+		if err := tx.First(&def, "LOWER(item_name) = LOWER(?)", in.Name).Error; err == nil {
+			item.StoreID = def.StoreID
+		}
+		return tx.Create(item).Error
+	})
 	if err != nil {
-		return nil, err
-	}
-	var maxPos struct{ P int }
-	r.DB.Model(&models.GroceryItem{}).
-		Select("COALESCE(MAX(position), -1) AS p").
-		Where("section_id = ?", sectionID).Scan(&maxPos)
-
-	item := &models.GroceryItem{
-		ID:        models.NewID(),
-		SectionID: sectionID,
-		Name:      in.Name,
-		Checked:   in.IsChecked,
-		Position:  maxPos.P + 1,
-		CreatedAt: r.now(),
-		UpdatedAt: r.now(),
-	}
-	// A brand-new row represents exactly one unit.
-	grocery.SetQuantity(item, 1)
-
-	var def models.ItemDefault
-	if err := r.DB.First(&def, "LOWER(item_name) = LOWER(?)", in.Name).Error; err == nil {
-		item.StoreID = def.StoreID
-	}
-	if err := r.DB.Create(item).Error; err != nil {
 		return nil, err
 	}
 	return item, nil
 }
 
-// placeSection resolves the section for a newly-imported item name:
-// remembered section, then RK's category, then "Uncategorized", creating the
-// chosen section when missing.
-func (r *Reconciler) placeSection(name string) (uuid.UUID, error) {
-	category, _ := r.rkCategoryForItem(name)
-	id, _, err := grocery.PlaceSection(r.DB, name, category, r.now())
+// placeSectionFn is grocery.PlaceSection; tests replace it.
+var placeSectionFn = grocery.PlaceSection
+
+// placeSection runs placement in a savepoint so a failure leaves tx usable.
+func (r *Reconciler) placeSection(tx *gorm.DB, name, category string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := tx.Transaction(func(sp *gorm.DB) error {
+		var err error
+		id, _, err = placeSectionFn(sp, name, category, r.now())
+		return err
+	})
 	return id, err
 }
 
