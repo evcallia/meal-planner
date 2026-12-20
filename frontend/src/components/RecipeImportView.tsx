@@ -47,6 +47,8 @@ export function RecipeImportView() {
   const polling = useRef(false);
   const submittingRef = useRef(false);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set());
+  const retryingRef = useRef(new Set<string>());
 
   const refresh = useCallback(async () => {
     try {
@@ -115,8 +117,13 @@ export function RecipeImportView() {
     } catch { /* storage unavailable */ }
     try {
       const blobs: Blob[] = [];
-      for (const page of pages) {
-        blobs.push(await resizeToJpeg(page.file));
+      try {
+        for (const page of pages) {
+          blobs.push(await resizeToJpeg(page.file));
+        }
+      } catch {
+        if (mounted.current) setError("Couldn't read one of the photos. Try a JPEG.");
+        return;
       }
       await uploadRecipeImport(blobs, trimmedBook);
       if (!mounted.current) return;
@@ -139,17 +146,27 @@ export function RecipeImportView() {
     }
   };
 
+  // The guard holds until the list is refreshed, so the job no longer shows as failed.
   const handleRetry = async (id: string) => {
+    if (retryingRef.current.has(id)) return;
+    retryingRef.current.add(id);
+    setRetrying(new Set(retryingRef.current));
     setRetryError(null);
     try {
       await retryRecipeImport(id);
     } catch (e) {
-      if (!mounted.current) return;
-      if (e instanceof ApiError && e.status === 409) setRetryError('That import is no longer failed.');
-      else if (e instanceof ApiError && e.status === 404) setRetryError('That import no longer exists.');
-      else setRetryError('Retry failed. Check your connection and try again.');
+      if (mounted.current) {
+        if (e instanceof ApiError && e.status === 409) setRetryError('That import is no longer failed.');
+        else if (e instanceof ApiError && e.status === 404) setRetryError('That import no longer exists.');
+        else setRetryError('Retry failed. Check your connection and try again.');
+      }
     }
-    refresh();
+    try {
+      await refresh();
+    } finally {
+      retryingRef.current.delete(id);
+      if (mounted.current) setRetrying(new Set(retryingRef.current));
+    }
   };
 
   if (disabled) {
@@ -263,7 +280,8 @@ export function RecipeImportView() {
                   <button
                     type="button"
                     onClick={() => handleRetry(job.id)}
-                    className="shrink-0 rounded-md border border-gray-300 dark:border-gray-600 px-3 py-1 text-sm"
+                    disabled={retrying.has(job.id)}
+                    className="shrink-0 rounded-md border border-gray-300 dark:border-gray-600 px-3 py-1 text-sm disabled:opacity-50"
                   >
                     Retry
                   </button>

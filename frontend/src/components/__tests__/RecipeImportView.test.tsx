@@ -133,6 +133,18 @@ describe('RecipeImportView submit', () => {
   });
 });
 
+describe('RecipeImportView unreadable photo', () => {
+  it('says a photo could not be read when resizing fails', async () => {
+    mockResize.mockRejectedValueOnce(new Error('decode failed'));
+    render(<RecipeImportView />);
+    await waitFor(() => expect(mockList).toHaveBeenCalled());
+    pick(files('a.heic'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByText("Couldn't read one of the photos. Try a JPEG.")).toBeInTheDocument();
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+});
+
 describe('RecipeImportView double submit', () => {
   it('creates only one job for two rapid Submit taps', async () => {
     render(<RecipeImportView />);
@@ -224,6 +236,23 @@ describe('RecipeImportView status list', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
     expect(mockList).toHaveBeenCalledTimes(2);
     await act(async () => { release([job({ state: 'done' })]); });
+  });
+
+  it('sends one retry for two rapid Retry taps', async () => {
+    mockList.mockResolvedValue([job({ state: 'failed', error: 'boom' })]);
+    let release: () => void = () => {};
+    mockRetry.mockImplementation(() => new Promise<void>(r => { release = r; }));
+    render(<RecipeImportView />);
+    const btn = await screen.findByRole('button', { name: 'Retry' });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    await waitFor(() => expect(mockRetry).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    mockList.mockResolvedValue([job({ state: 'queued' })]);
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument());
+    expect(mockRetry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('That import is no longer failed.')).not.toBeInTheDocument();
   });
 
   it('shows a message when retry fails', async () => {
