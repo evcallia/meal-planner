@@ -42,6 +42,24 @@ describe('MealItem recipe link', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('places the indicator before the line text, so hover-only controls after it cannot shift it', () => {
+    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onDelete={vi.fn()} />)
+    const button = screen.getByRole('button', { name: 'Recipe link' })
+    const text = screen.getByText('Tacos')
+    const remove = screen.getByRole('button', { name: 'Delete meal' })
+    expect(button.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(button.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('reports whether its menu is expanded', () => {
+    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={vi.fn()} />)
+    const button = screen.getByRole('button', { name: 'Recipe link' })
+    expect(button).toHaveAttribute('aria-haspopup', 'menu')
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+  })
+
   it('a second tap on the indicator closes its menu', () => {
     render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={vi.fn()} />)
     const button = screen.getByRole('button', { name: 'Recipe link' })

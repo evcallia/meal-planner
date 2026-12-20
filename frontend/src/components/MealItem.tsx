@@ -212,6 +212,22 @@ export function MealItem({
             </button>
           </div>
         )}
+        {/* Before the text: the hover-only delete button on the right would otherwise shift it. */}
+        {hasRecipe && (
+          <button
+            type="button"
+            ref={recipeButtonRef}
+            aria-label="Recipe link"
+            aria-haspopup="menu"
+            aria-expanded={recipeMenu !== null}
+            onClick={openRecipeMenu}
+            className={`shrink-0 ${showItemizedColumn ? "" : "mr-1.5"} text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 ${compact ? '' : 'mt-0.5'} ${showHeader && showItemizedColumn ? 'mt-4' : ''}`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+            </svg>
+          </button>
+        )}
         <span
           ref={textRef}
           onClick={(e) => {
@@ -224,20 +240,6 @@ export function MealItem({
           className={`text-gray-800 dark:text-gray-200 leading-snug cursor-text flex-1 min-w-0 wrap-break-word overflow-wrap-anywhere ${showHeader && showItemizedColumn ? 'mt-4' : ''} [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:break-all [&_p]:m-0`}
           dangerouslySetInnerHTML={{ __html: linkedHtml }}
         />
-        {hasRecipe && (
-          <button
-            type="button"
-            ref={recipeButtonRef}
-            aria-label="Recipe link"
-            aria-haspopup="menu"
-            onClick={openRecipeMenu}
-            className={`shrink-0 ml-1 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 ${compact ? '' : 'mt-0.5'} ${showHeader && showItemizedColumn ? 'mt-4' : ''}`}
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-            </svg>
-          </button>
-        )}
         {recipeMenu && createPortal(
           <div
             ref={recipeMenuRef}
