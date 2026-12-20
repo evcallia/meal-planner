@@ -1,3 +1,5 @@
+import { useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { MealieRecipe } from '../api/client';
 
 const WORD_SPLIT = /[^\p{L}\p{N}]+/u;
@@ -26,14 +28,53 @@ interface RecipeSuggestionsProps {
   recipes: MealieRecipe[];
   active: number;
   onPick: (recipe: MealieRecipe) => void;
+  anchor: HTMLElement;
 }
 
-export function RecipeSuggestions({ recipes, active, onPick }: RecipeSuggestionsProps) {
-  return (
+const GAP = 4;
+const MIN_HEIGHT = 120;
+
+interface Placement { left: number; width: number; top?: number; bottom?: number; maxHeight: number }
+
+// Under the anchor; above it when the visible space below is too short.
+function place(anchor: HTMLElement): Placement {
+  const r = anchor.getBoundingClientRect();
+  const vv = window.visualViewport;
+  const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  const below = viewBottom - r.bottom - 2 * GAP;
+  if (below >= MIN_HEIGHT || below >= r.top) {
+    return { left: r.left, width: r.width, top: r.bottom + GAP, maxHeight: Math.max(below, 0) };
+  }
+  return { left: r.left, width: r.width, bottom: window.innerHeight - r.top + GAP, maxHeight: r.top - 2 * GAP };
+}
+
+// Portaled and fixed: the day card's backdrop-filter is a stacking context,
+// so in-card z-index can't lift the list above the floating buttons.
+export function RecipeSuggestions({ recipes, active, onPick, anchor }: RecipeSuggestionsProps) {
+  const [pos, setPos] = useState<Placement>(() => place(anchor));
+
+  useLayoutEffect(() => {
+    const update = () => setPos(place(anchor));
+    update();
+    const vv = window.visualViewport;
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    vv?.addEventListener('resize', update);
+    vv?.addEventListener('scroll', update);
+    return () => {
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+      vv?.removeEventListener('resize', update);
+      vv?.removeEventListener('scroll', update);
+    };
+  }, [anchor, recipes]);
+
+  return createPortal(
     <ul
       role="listbox"
       aria-label="Mealie recipes"
-      className="mt-2 rounded-md border border-gray-200 dark:border-gray-600 overflow-hidden text-sm"
+      style={{ position: 'fixed', left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight }}
+      className="z-40 overflow-y-auto rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg text-sm"
     >
       {recipes.map((r, i) => (
         <li
@@ -49,6 +90,7 @@ export function RecipeSuggestions({ recipes, active, onPick }: RecipeSuggestions
           {r.name}
         </li>
       ))}
-    </ul>
+    </ul>,
+    document.body
   );
 }

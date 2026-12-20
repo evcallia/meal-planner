@@ -40,6 +40,12 @@ function setup(value: string, extra: Partial<React.ComponentProps<typeof RichTex
 describe('RichTextEditor recipe suggestions', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
+  it('renders the list outside the editor container', () => {
+    const { editor } = setup('x')
+    typeInto(editor, editor.firstChild as Text, 'chick')
+    expect(editor.parentElement!.contains(screen.getByRole('listbox'))).toBe(false)
+  })
+
   it('suggests from the caret line only', () => {
     const { editor } = setup('Pizza<div>x</div>')
     typeInto(editor, editor.querySelector('div')!.firstChild as Text, 'chick tik')

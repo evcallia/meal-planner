@@ -290,8 +290,8 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
           [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline
           empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 dark:empty:before:text-gray-500 empty:before:italic"
       />
-      {matches.length > 0 && (
-        <RecipeSuggestions recipes={matches} active={active} onPick={pickRecipe} />
+      {matches.length > 0 && editorRef.current && (
+        <RecipeSuggestions recipes={matches} active={active} onPick={pickRecipe} anchor={editorRef.current} />
       )}
     </div>
   );

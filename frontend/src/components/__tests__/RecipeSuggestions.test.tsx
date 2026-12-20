@@ -40,12 +40,31 @@ describe('matchRecipes', () => {
 describe('RecipeSuggestions', () => {
   it('renders options and picks on press without taking focus', () => {
     const onPick = vi.fn()
-    render(<RecipeSuggestions recipes={recipes.slice(0, 2)} active={1} onPick={onPick} />)
+    const anchor = document.createElement('div')
+    document.body.appendChild(anchor)
+    render(<RecipeSuggestions recipes={recipes.slice(0, 2)} active={1} onPick={onPick} anchor={anchor} />)
     const options = screen.getAllByRole('option')
     expect(options.map(o => o.textContent)).toEqual(['Chicken Tikka Masala', 'Chickpea Curry'])
     expect(options[1]).toHaveAttribute('aria-selected', 'true')
     const notPrevented = fireEvent.mouseDown(options[0])
     expect(notPrevented).toBe(false)
     expect(onPick).toHaveBeenCalledWith(recipes[0])
+  })
+
+  it('floats outside the card, under the anchor, above the floating buttons', () => {
+    const card = document.createElement('div')
+    const anchor = document.createElement('div')
+    card.appendChild(anchor)
+    document.body.appendChild(card)
+    anchor.getBoundingClientRect = () => ({ top: 100, bottom: 140, left: 20, right: 320, width: 300, height: 40, x: 20, y: 100, toJSON() {} })
+    render(<RecipeSuggestions recipes={recipes.slice(0, 2)} active={-1} onPick={vi.fn()} anchor={anchor} />, { container: card })
+    const list = screen.getByRole('listbox')
+    expect(card.contains(list)).toBe(false)
+    expect(list.style.position).toBe('fixed')
+    expect(list.style.top).toBe('144px')
+    expect(list.style.left).toBe('20px')
+    expect(list.style.width).toBe('300px')
+    // The Today button is z-20 and the bottom nav z-30.
+    expect(list.className).toMatch(/\bz-40\b/)
   })
 })
