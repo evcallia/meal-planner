@@ -345,11 +345,18 @@ func (a *App) handleUpdateGrocerySection(w http.ResponseWriter, r *http.Request,
 		httpx.Detail(w, http.StatusNotFound, "Section not found")
 		return
 	}
+	oldName := section.Name
 	section.Name = strings.TrimSpace(payload.Name)
-	// Targeted update — Save() on a struct with preloaded Items upserts the
-	// association and resurrects concurrently-deleted items.
-	if err := a.DB.Model(&models.GrocerySection{}).Where("id = ?", section.ID).
-		Update("name", section.Name).Error; err != nil {
+	err = a.DB.Transaction(func(tx *gorm.DB) error {
+		// Targeted update — Save() on a struct with preloaded Items upserts the
+		// association and resurrects concurrently-deleted items.
+		if err := tx.Model(&models.GrocerySection{}).Where("id = ?", section.ID).
+			Update("name", section.Name).Error; err != nil {
+			return err
+		}
+		return renameSectionDefaults(tx, oldName, section.Name)
+	})
+	if err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
@@ -357,6 +364,23 @@ func (a *App) handleUpdateGrocerySection(w http.ResponseWriter, r *http.Request,
 		"action": "section-renamed", "sectionId": section.ID.String(), "name": section.Name,
 	}, r)
 	httpx.WriteJSON(w, 200, a.grocerySectionJSON(&section))
+}
+
+// renameSectionDefaults points item defaults remembering oldName (any case) at
+// newName, unless another section still carries oldName.
+func renameSectionDefaults(tx *gorm.DB, oldName, newName string) error {
+	key := strings.ToLower(strings.TrimSpace(oldName))
+	if key == strings.ToLower(newName) {
+		return nil
+	}
+	var others int64
+	if err := tx.Model(&models.GrocerySection{}).
+		Where("LOWER(TRIM(name)) = ?", key).Count(&others).Error; err != nil || others > 0 {
+		return err
+	}
+	return tx.Model(&models.ItemDefault{}).
+		Where("LOWER(TRIM(section_name)) = ?", key).
+		Update("section_name", newName).Error
 }
 
 func (a *App) handleDeleteGrocerySection(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {

@@ -34,6 +34,7 @@ import {
   putLocalItemDefault,
   deleteLocalItemDefault,
   getLocalItemDefaults,
+  renameLocalItemDefaultSection,
 } from '../db';
 import { useOnlineStatus } from './useOnlineStatus';
 import { useUndo } from '../contexts/UndoContext';
@@ -1740,12 +1741,28 @@ export function useGroceryList() {
     }
 
     const prevName = section.name;
+    // Mirrors the server: defaults follow the rename unless another section keeps the old name.
+    const moveDefaults = (from: string, to: string) => {
+      const key = from.trim().toLowerCase();
+      if (key === to.toLowerCase()) return;
+      if (sectionsRef.current.some(s => s.id !== sectionId && s.name.trim().toLowerCase() === key)) return;
+      setIdbDefaults(prev => {
+        const next = new Map(prev);
+        for (const [name, d] of prev) {
+          if ((d.sectionName ?? '').trim().toLowerCase() === key) next.set(name, { ...d, sectionName: to });
+        }
+        return next;
+      });
+      void Promise.resolve().then(() => renameLocalItemDefaultSection(from, to)).catch(() => {});
+    };
+    moveDefaults(prevName, trimmed);
     pushAction({
       type: 'rename-grocery-section',
       undo: async () => {
         optimisticVersionRef.current++;
         pendingMutationsRef.current++;
         setSections(prev => prev.map(s => s.id === sectionId ? { ...s, name: prevName } : s));
+        moveDefaults(trimmed, prevName);
         if (isOnlineRef.current) {
           try { await renameGrocerySectionAPI(sectionId, prevName); } catch {
             await queueChange('grocery-rename-section', '', { sectionId, name: prevName });
@@ -1759,6 +1776,7 @@ export function useGroceryList() {
         optimisticVersionRef.current++;
         pendingMutationsRef.current++;
         setSections(prev => prev.map(s => s.id === sectionId ? { ...s, name: trimmed } : s));
+        moveDefaults(prevName, trimmed);
         if (isOnlineRef.current) {
           try { await renameGrocerySectionAPI(sectionId, trimmed); } catch {
             await queueChange('grocery-rename-section', '', { sectionId, name: trimmed });

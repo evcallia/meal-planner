@@ -731,3 +731,36 @@ func TestMoveItemBroadcastsItemMoved(t *testing.T) {
 		t.Fatalf("item.name = %v, want Milk", payload["item"].(map[string]any)["name"])
 	}
 }
+
+// Renaming a section moves the item defaults that remembered it (any case);
+// defaults for other sections are untouched.
+func TestGroceryRenameSectionMovesItemDefaults(t *testing.T) {
+	ta := newTestApp(t)
+	section := seedGrocerySection(t, ta, "Produce", 0)
+	seedGrocerySection(t, ta, "Dairy", 1)
+	ta.App.DB.Create(&models.ItemDefault{ItemName: "onion", SectionName: strp("produce")})
+	ta.App.DB.Create(&models.ItemDefault{ItemName: "milk", SectionName: strp("Dairy")})
+
+	if resp := ta.PATCH("/api/grocery/sections/"+section.ID.String(), map[string]any{"name": "Veg"}); resp.Status != 200 {
+		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
+	}
+	for item, want := range map[string]string{"onion": "Veg", "milk": "Dairy"} {
+		row, ok := findItemDefault(ta, item)
+		if !ok || row.SectionName == nil || *row.SectionName != want {
+			t.Errorf("%s section_name = %v, want %s", item, row.SectionName, want)
+		}
+	}
+}
+
+// A same-named section that remains keeps the defaults pointing at it.
+func TestGroceryRenameDuplicateSectionKeepsItemDefaults(t *testing.T) {
+	ta := newTestApp(t)
+	section := seedGrocerySection(t, ta, "Produce", 0)
+	seedGrocerySection(t, ta, "Produce", 1)
+	ta.App.DB.Create(&models.ItemDefault{ItemName: "onion", SectionName: strp("Produce")})
+
+	ta.PATCH("/api/grocery/sections/"+section.ID.String(), map[string]any{"name": "Veg"})
+	if row, _ := findItemDefault(ta, "onion"); row.SectionName == nil || *row.SectionName != "Produce" {
+		t.Errorf("section_name = %v, want Produce", row.SectionName)
+	}
+}

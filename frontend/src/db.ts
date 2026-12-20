@@ -800,6 +800,14 @@ export async function putLocalItemDefault(
   });
 }
 
+// Points every cached default remembering `from` (any case) at `to`.
+export async function renameLocalItemDefaultSection(from: string, to: string) {
+  const key = from.trim().toLowerCase();
+  await db.itemDefaults
+    .filter(d => (d.section_name ?? '').trim().toLowerCase() === key)
+    .modify({ section_name: to });
+}
+
 export async function deleteLocalItemDefault(itemName: string) {
   await db.itemDefaults.delete(itemName);
 }
