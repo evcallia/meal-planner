@@ -34,4 +34,25 @@ describe('mealieLink', () => {
     const line = '<a href="https://x.example">pasta</a>';
     expect(unlinkLine(line)).toBe(line);
   });
+
+  it('reads the id from the class, not the slug', () => {
+    const html = linkHtml({ id: 'abc', slug: 'mr-bean-pasta', name: 'Bean' }, 'https://m.example');
+    expect(lineRecipeId(html)).toBe('abc');
+  });
+
+  it('only counts the marker as a whole class token', () => {
+    expect(lineRecipeId('<a href="x" class="not-mealie-recipe mr-1">x</a>')).toBeNull();
+    expect(lineRecipeId('<a href="x" class="mealie-recipe-x mr-1">x</a>')).toBeNull();
+    expect(unlinkLine('<a class="not-mealie-recipe">x</a>')).toBe('<a class="not-mealie-recipe">x</a>');
+  });
+
+  it('escapes attribute values and drops unsafe ids', () => {
+    const html = linkHtml({ id: 'a" onclick="x', slug: 'a"b&c', name: 'N' }, 'https://m.example/');
+    expect(html).toBe('<a href="https://m.example/g/home/r/a%22b%26c" class="mealie-recipe" target="_blank" rel="noopener">N</a>');
+    expect(linkHtml(recipe, 'https://m.example"x')).toContain('href="https://m.example&quot;x/g/home/r/pad-thai"');
+  });
+
+  it('omits href when there is no public url', () => {
+    expect(linkHtml(recipe, '')).toBe('<a class="mealie-recipe mr-abc-123">Pad Thai</a>');
+  });
 });

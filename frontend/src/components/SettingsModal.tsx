@@ -53,7 +53,7 @@ interface SettingsModalProps {
   recipeImportAvailable?: boolean;
   // Server has Mealie configured; gates the Mealie recipes toggle and sync button.
   mealieAvailable?: boolean;
-  onSyncMealie?: () => Promise<void>;
+  onSyncMealie?: () => Promise<boolean>;
 }
 
 interface EnrichedPendingChange extends PendingChange {
@@ -576,6 +576,7 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
   const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
   const [syncingMealie, setSyncingMealie] = useState(false);
+  const [mealieSyncError, setMealieSyncError] = useState(false);
 
   // The master notifications state is this device's push subscription
   useEffect(() => {
@@ -904,18 +905,22 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
                   checked={settings.mealieRecipes === true}
                   onChange={() => onUpdate({ mealieRecipes: settings.mealieRecipes !== true })}
                 />
-                {onSyncMealie && (
+                {settings.mealieRecipes === true && onSyncMealie && (
                   <button
                     type="button"
                     disabled={syncingMealie}
                     onClick={async () => {
                       setSyncingMealie(true);
-                      try { await onSyncMealie(); } finally { setSyncingMealie(false); }
+                      setMealieSyncError(false);
+                      try { setMealieSyncError(!(await onSyncMealie())); } finally { setSyncingMealie(false); }
                     }}
                     className="text-sm text-blue-600 dark:text-blue-400 disabled:opacity-50"
                   >
                     {syncingMealie ? 'Syncing...' : 'Sync recipes now'}
                   </button>
+                )}
+                {mealieSyncError && (
+                  <p role="alert" className="text-sm text-red-600 dark:text-red-400">Could not sync recipes</p>
                 )}
               </>
             )}

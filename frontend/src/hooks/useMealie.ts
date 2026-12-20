@@ -80,15 +80,19 @@ export function useMealie(signedIn: boolean, enabled: boolean = false) {
   }, [signedIn, isOnline, checks]);
 
   // Syncs (the server skips it when fresh unless forced), then reloads the list.
-  const sync = useCallback(async (force: boolean = false) => {
+  // Resolves false on failure.
+  const sync = useCallback(async (force: boolean = false): Promise<boolean> => {
     try {
       await syncMealieRecipes(force);
       const list = await listMealieRecipes();
-      if (!mounted.current) return;
-      setRecipes(list);
-      writeItem(MEALIE_RECIPES_KEY, JSON.stringify(list));
+      if (mounted.current) {
+        setRecipes(list);
+        writeItem(MEALIE_RECIPES_KEY, JSON.stringify(list));
+      }
+      return true;
     } catch {
       // Keep the cached list.
+      return false;
     }
   }, []);
 

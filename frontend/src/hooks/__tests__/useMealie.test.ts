@@ -73,7 +73,9 @@ describe('useMealie', () => {
     mockStatus.mockResolvedValue({ enabled: true, public_url: '' });
     const { result } = renderHook(() => useMealie(true, false));
     await waitFor(() => expect(result.current.available).toBe(true));
-    await act(async () => { await result.current.sync(true); });
+    let ok = false;
+    await act(async () => { ok = await result.current.sync(true); });
+    expect(ok).toBe(true);
     expect(mockSync).toHaveBeenCalledWith(true);
     expect(result.current.recipes).toEqual(recipes);
   });
@@ -84,5 +86,15 @@ describe('useMealie', () => {
     const { result } = renderHook(() => useMealie(true, false));
     await waitFor(() => expect(mockStatus).toHaveBeenCalled());
     expect(result.current.available).toBe(true);
+  });
+
+  it('sync resolves false when the server fails', async () => {
+    mockStatus.mockResolvedValue({ enabled: true, public_url: '' });
+    mockSync.mockRejectedValue(new Error('502'));
+    const { result } = renderHook(() => useMealie(true, false));
+    await waitFor(() => expect(result.current.available).toBe(true));
+    let ok = true;
+    await act(async () => { ok = await result.current.sync(true); });
+    expect(ok).toBe(false);
   });
 });

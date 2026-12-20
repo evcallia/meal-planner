@@ -111,10 +111,10 @@ describe('SettingsModal - Import feature toggle', () => {
 describe('SettingsModal - Mealie recipes toggle', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  function renderMealie(mealieAvailable: boolean, onSyncMealie = vi.fn(() => Promise.resolve())) {
+  function renderMealie(mealieAvailable: boolean, onSyncMealie = vi.fn(() => Promise.resolve(true)), mealieRecipes = true) {
     const onUpdate = vi.fn();
     render(
-      <SettingsModal settings={DEFAULT_SETTINGS} onUpdate={onUpdate} onClose={vi.fn()} isDark={false} onToggleDarkMode={vi.fn()} mealieAvailable={mealieAvailable} onSyncMealie={onSyncMealie} />
+      <SettingsModal settings={{ ...DEFAULT_SETTINGS, mealieRecipes }} onUpdate={onUpdate} onClose={vi.fn()} isDark={false} onToggleDarkMode={vi.fn()} mealieAvailable={mealieAvailable} onSyncMealie={onSyncMealie} />
     );
     screen.getAllByTestId('settings-section-toggle').forEach(btn => fireEvent.click(btn));
     return { onUpdate, onSyncMealie };
@@ -131,10 +131,25 @@ describe('SettingsModal - Mealie recipes toggle', () => {
   });
 
   it('toggles the setting and syncs on demand', async () => {
-    const { onUpdate, onSyncMealie } = renderMealie(true);
+    const off = renderMealie(true, vi.fn(() => Promise.resolve(true)), false);
     fireEvent.click(screen.getByRole('switch', { name: /Mealie recipes/ }));
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ mealieRecipes: true }));
+    await waitFor(() => expect(off.onUpdate).toHaveBeenCalledWith({ mealieRecipes: true }));
+  });
+
+  it('syncs on demand when the setting is on', async () => {
+    const { onSyncMealie } = renderMealie(true);
     fireEvent.click(screen.getByText('Sync recipes now'));
     await waitFor(() => expect(onSyncMealie).toHaveBeenCalled());
+  });
+
+  it('hides the sync button when the setting is off', () => {
+    renderMealie(true, vi.fn(() => Promise.resolve(true)), false);
+    expect(screen.queryByText('Sync recipes now')).toBeNull();
+  });
+
+  it('shows an error when the sync fails', async () => {
+    renderMealie(true, vi.fn(() => Promise.resolve(false)));
+    fireEvent.click(screen.getByText('Sync recipes now'));
+    expect(await screen.findByText('Could not sync recipes')).toBeInTheDocument();
   });
 });

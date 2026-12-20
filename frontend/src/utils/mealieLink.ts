@@ -4,20 +4,39 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-// Matches only anchors carrying the mealie-recipe marker class; ordinary links never match.
-const RECIPE_ANCHOR = /<a\b[^>]*\bclass="[^"]*\bmealie-recipe\b[^"]*"[^>]*>([\s\S]*?)<\/a>/;
-const RECIPE_ID = /\bmr-([A-Za-z0-9-]+)/;
+function escapeAttr(s: string): string {
+  return escapeHtml(s).replace(/"/g, '&quot;');
+}
+
+const ANCHOR = /<a\b([^>]*)>([\s\S]*?)<\/a>/g;
+const CLASS_ATTR = /(?:^|\s)class="([^"]*)"/;
+const MARKER = /(?:^|\s)mealie-recipe(?:\s|$)/;
+const ID_TOKEN = /(?:^|\s)mr-([A-Za-z0-9-]+)(?=\s|$)/;
+const SAFE_ID = /^[A-Za-z0-9-]+$/;
 
 export function linkHtml(r: MealieRecipe, publicUrl: string): string {
-  return `<a href="${publicUrl}/g/home/r/${r.slug}" class="mealie-recipe mr-${r.id}" target="_blank" rel="noopener">${escapeHtml(r.name)}</a>`;
+  const base = publicUrl.replace(/\/+$/, '');
+  const href = base ? ` href="${escapeAttr(`${base}/g/home/r/${encodeURIComponent(r.slug)}`)}"` : '';
+  const idClass = SAFE_ID.test(r.id) ? ` mr-${r.id}` : '';
+  const target = base ? ' target="_blank" rel="noopener"' : '';
+  return `<a${href} class="mealie-recipe${idClass}"${target}>${escapeHtml(r.name)}</a>`;
+}
+
+function recipeClass(attrs: string): string | null {
+  const cls = attrs.match(CLASS_ATTR)?.[1];
+  return cls !== undefined && MARKER.test(cls) ? cls : null;
 }
 
 export function lineRecipeId(lineHtml: string): string | null {
-  const anchor = lineHtml.match(RECIPE_ANCHOR);
-  if (!anchor) return null;
-  return anchor[0].match(RECIPE_ID)?.[1] ?? null;
+  for (const m of lineHtml.matchAll(ANCHOR)) {
+    const cls = recipeClass(m[1]);
+    if (cls === null) continue;
+    return cls.match(ID_TOKEN)?.[1] ?? null;
+  }
+  return null;
 }
 
 export function unlinkLine(lineHtml: string): string {
-  return lineHtml.replace(new RegExp(RECIPE_ANCHOR.source, 'g'), '$1');
+  return lineHtml.replace(ANCHOR, (whole, attrs: string, inner: string) =>
+    recipeClass(attrs) === null ? whole : inner);
 }
