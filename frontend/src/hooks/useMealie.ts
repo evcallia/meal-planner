@@ -32,6 +32,11 @@ function readRecipes(): MealieRecipe[] {
   }
 }
 
+// Recipe suggestions while typing: the user's setting is on and Mealie is known to be available.
+export function canSuggestRecipes(settingOn: boolean | undefined, available: boolean | null): boolean {
+  return settingOn === true && available === true;
+}
+
 /**
  * Mealie linking state. available is null until known (cached answer first;
  * a failed fetch keeps a known answer and settles an unknown one on false).

@@ -16,7 +16,7 @@ import { linkHtml } from '../../utils/mealieLink'
 import { installFakeSelection } from '../../test/fakeSelection'
 
 const caret = installFakeSelection()
-import { useMealie, MEALIE_AVAILABLE_KEY, MEALIE_RECIPES_KEY, MEALIE_URL_KEY } from '../../hooks/useMealie'
+import { useMealie, canSuggestRecipes, MEALIE_AVAILABLE_KEY, MEALIE_RECIPES_KEY, MEALIE_URL_KEY } from '../../hooks/useMealie'
 import { getMealieStatus, listMealieRecipes, syncMealieRecipes } from '../../api/client'
 
 const recipes = [
@@ -111,7 +111,7 @@ describe('DayCard suggestions from the cached recipe list', () => {
         isToday={false}
         onNotesChange={vi.fn()}
         onToggleItemized={vi.fn()}
-        mealie={{ suggest: m.available === true, recipes: m.recipes, publicUrl: m.publicUrl }}
+        mealie={{ suggest: canSuggestRecipes(true, m.available), recipes: m.recipes, publicUrl: m.publicUrl }}
       />
     )
   }

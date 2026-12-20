@@ -45,6 +45,7 @@ export function MealItem({
   const hasRecipe = lineRecipeId(decodedHtml) !== null;
   const textRef = useRef<HTMLSpanElement>(null);
   const recipeMenuRef = useRef<HTMLDivElement>(null);
+  const recipeButtonRef = useRef<HTMLButtonElement>(null);
   const [recipeMenu, setRecipeMenu] = useState<{ top: number; right: number; href: string | null } | null>(null);
 
   const openRecipeMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -57,7 +58,10 @@ export function MealItem({
   useEffect(() => {
     if (!recipeMenu) return;
     const close = (e: Event) => {
-      if (!recipeMenuRef.current?.contains(e.target as Node)) setRecipeMenu(null);
+      const target = e.target as Node;
+      // The indicator's own click toggles the menu; closing here too would reopen it.
+      if (recipeButtonRef.current?.contains(target)) return;
+      if (!recipeMenuRef.current?.contains(target)) setRecipeMenu(null);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setRecipeMenu(null); };
     const onScroll = () => setRecipeMenu(null);
@@ -223,6 +227,7 @@ export function MealItem({
         {hasRecipe && (
           <button
             type="button"
+            ref={recipeButtonRef}
             aria-label="Recipe link"
             aria-haspopup="menu"
             onClick={openRecipeMenu}

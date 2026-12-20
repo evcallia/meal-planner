@@ -166,8 +166,11 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
   }, [onBlur, closeSuggestions]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (matches.length > 0 && !e.nativeEvent.isComposing) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    // keyCode 229: Safari's IME-confirm keydown, which reports isComposing false.
+    const composing = e.nativeEvent.isComposing || e.keyCode === 229 || isComposing.current;
+    if (matches.length > 0 && !composing) {
+      // ArrowUp with nothing highlighted moves the caret, so it closes the list below.
+      if (e.key === 'ArrowDown' || (e.key === 'ArrowUp' && active >= 0)) {
         e.preventDefault();
         const step = e.key === 'ArrowDown' ? 1 : -1;
         setActive(a => Math.min(Math.max(a + step, -1), matches.length - 1));
@@ -185,7 +188,7 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
         closeSuggestions();
         return;
       }
-      if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Enter', 'Tab'].includes(e.key)) {
+      if (['ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Enter', 'Tab'].includes(e.key)) {
         closeSuggestions();
       }
     }

@@ -99,6 +99,40 @@ describe('RichTextEditor recipe suggestions', () => {
     expect(onChange.mock.calls.at(-1)![0]).toBe(linkHtml(recipes[0], URL))
   })
 
+  it('ArrowUp with nothing highlighted moves the caret and closes the list', () => {
+    const { editor } = setup('x')
+    typeInto(editor, editor.firstChild as Text, 'chick')
+    expect(fireEvent.keyDown(editor, { key: 'ArrowUp' })).toBe(true)
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('ArrowUp from the first highlighted suggestion returns to none', () => {
+    const { editor } = setup('x')
+    typeInto(editor, editor.firstChild as Text, 'chick')
+    fireEvent.keyDown(editor, { key: 'ArrowDown' })
+    expect(fireEvent.keyDown(editor, { key: 'ArrowUp' })).toBe(false)
+    expect(screen.getAllByRole('option').every(o => o.getAttribute('aria-selected') === 'false')).toBe(true)
+  })
+
+  it('ignores Enter that confirms an IME composition (keyCode 229)', () => {
+    const { editor, onChange } = setup('x')
+    typeInto(editor, editor.firstChild as Text, 'chick')
+    fireEvent.keyDown(editor, { key: 'ArrowDown' })
+    onChange.mockClear()
+    expect(fireEvent.keyDown(editor, { key: 'Enter', keyCode: 229 })).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('ignores keys while the composition ref is set', () => {
+    const { editor, onChange } = setup('x')
+    typeInto(editor, editor.firstChild as Text, 'chick')
+    fireEvent.keyDown(editor, { key: 'ArrowDown' })
+    fireEvent.compositionStart(editor)
+    onChange.mockClear()
+    expect(fireEvent.keyDown(editor, { key: 'Enter' })).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   it('Enter without a highlighted suggestion keeps the normal newline', () => {
     const { editor, onChange } = setup('x')
     typeInto(editor, editor.firstChild as Text, 'chick')

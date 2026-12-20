@@ -42,6 +42,24 @@ describe('MealItem recipe link', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('a second tap on the indicator closes its menu', () => {
+    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={vi.fn()} />)
+    const button = screen.getByRole('button', { name: 'Recipe link' })
+    fireEvent.pointerDown(button)
+    fireEvent.click(button)
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    fireEvent.pointerDown(button)
+    fireEvent.click(button)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('a tap elsewhere closes the menu', () => {
+    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
   it('prefers the given recipe URL for Open in Mealie', () => {
     render(<MealItem {...props} html={linkHtml(tacos, '')} recipeUrl="https://m.example/g/home/r/tacos" />)
     fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))

@@ -22,7 +22,7 @@ import { useVisualViewportPin } from './hooks/useVisualViewportPin';
 import { useActivity } from './hooks/useActivity';
 import { useRecipeKeeperStatus } from './hooks/useRecipeKeeperStatus';
 import { useRecipeImportAvailable } from './hooks/useRecipeImportAvailable';
-import { useMealie } from './hooks/useMealie';
+import { useMealie, canSuggestRecipes } from './hooks/useMealie';
 import type { MealieLinking } from './components/DayCard';
 import { ensurePushSubscription } from './utils/push';
 import { claimStaleUpdate } from './utils/appUpdate';
@@ -718,7 +718,7 @@ function AppContent() {
   const recipeImportAvailable = useRecipeImportAvailable(!!user);
   const mealie = useMealie(!!user, settings.mealieRecipes === true);
   const mealieLinking = useMemo<MealieLinking>(() => ({
-    suggest: settings.mealieRecipes === true && mealie.available === true,
+    suggest: canSuggestRecipes(settings.mealieRecipes, mealie.available),
     recipes: mealie.recipes,
     publicUrl: mealie.publicUrl,
   }), [settings.mealieRecipes, mealie.available, mealie.recipes, mealie.publicUrl]);

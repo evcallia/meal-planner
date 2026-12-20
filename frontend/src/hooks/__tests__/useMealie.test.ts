@@ -10,7 +10,7 @@ vi.mock('../useOnlineStatus', () => ({
   useOnlineStatus: vi.fn(() => true),
 }));
 
-import { useMealie, MEALIE_RECIPES_KEY, MEALIE_AVAILABLE_KEY } from '../useMealie';
+import { useMealie, canSuggestRecipes, MEALIE_RECIPES_KEY, MEALIE_AVAILABLE_KEY } from '../useMealie';
 import { getMealieStatus, listMealieRecipes, syncMealieRecipes } from '../../api/client';
 
 const mockStatus = vi.mocked(getMealieStatus);
@@ -96,5 +96,15 @@ describe('useMealie', () => {
     let ok = true;
     await act(async () => { ok = await result.current.sync(true); });
     expect(ok).toBe(false);
+  });
+});
+
+describe('canSuggestRecipes', () => {
+  it('needs the setting on and Mealie known to be available', () => {
+    expect(canSuggestRecipes(true, true)).toBe(true);
+    expect(canSuggestRecipes(false, true)).toBe(false);
+    expect(canSuggestRecipes(undefined, true)).toBe(false);
+    expect(canSuggestRecipes(true, false)).toBe(false);
+    expect(canSuggestRecipes(true, null)).toBe(false);
   });
 });
