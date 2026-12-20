@@ -14,7 +14,10 @@ import (
 	"mealplanner/internal/session"
 )
 
-const mealieSyncThrottle = 15 * time.Minute
+const (
+	mealieSyncThrottle = 15 * time.Minute
+	mealieSyncTimeout  = 5 * time.Minute
+)
 
 // MealieReader is the part of the Mealie client the app uses.
 type MealieReader interface {
@@ -38,7 +41,7 @@ func (a *App) handleMealieStatus(w http.ResponseWriter, r *http.Request, _ *sess
 
 func (a *App) handleMealieRecipes(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
 	var rows []models.MealieRecipe
-	if err := a.DB.Order("name").Find(&rows).Error; err != nil {
+	if err := a.DB.Order("lower(name)").Find(&rows).Error; err != nil {
 		log.Printf("mealie: list failed: %v", err)
 		httpx.Detail(w, http.StatusInternalServerError, "Could not list recipes")
 		return
@@ -60,7 +63,9 @@ func (a *App) handleMealieSync(w http.ResponseWriter, r *http.Request, _ *sessio
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"synced": false, "count": 0})
 		return
 	}
-	list, err := a.Mealie.ListRecipes(r.Context())
+	ctx, cancel := context.WithTimeout(r.Context(), mealieSyncTimeout)
+	defer cancel()
+	list, err := a.Mealie.ListRecipes(ctx)
 	if err != nil {
 		log.Printf("mealie: sync failed: %v", err)
 		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
@@ -68,7 +73,12 @@ func (a *App) handleMealieSync(w http.ResponseWriter, r *http.Request, _ *sessio
 	}
 	at := a.now()
 	rows := make([]models.MealieRecipe, 0, len(list))
+	seen := make(map[string]bool, len(list))
 	for _, it := range list {
+		if seen[it.ID] {
+			continue
+		}
+		seen[it.ID] = true
 		rows = append(rows, models.MealieRecipe{ID: it.ID, Slug: it.Slug, Name: it.Name, SyncedAt: at})
 	}
 	err = a.DB.Transaction(func(tx *gorm.DB) error {

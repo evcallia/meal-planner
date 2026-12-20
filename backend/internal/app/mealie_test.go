@@ -137,6 +137,55 @@ func TestSyncErrorKeepsRows(t *testing.T) {
 	}
 }
 
+func TestSyncDedupesByID(t *testing.T) {
+	ta := newTestApp(t)
+	f := &fakeMealie{recipes: []mealie.RecipeSummary{
+		{ID: "a", Slug: "tacos", Name: "Tacos"}, {ID: "a", Slug: "tacos-2", Name: "Tacos Again"},
+	}}
+	enableMealie(t, ta, f)
+	o := ta.POST("/api/mealie/recipes/sync", nil).Obj()
+	if o["synced"] != true || o["count"] != float64(1) {
+		t.Fatalf("body = %v", o)
+	}
+	if got := mealieNames(t, ta); len(got) != 1 || got[0] != "Tacos" {
+		t.Fatalf("rows = %v", got)
+	}
+}
+
+func TestSyncHasDeadline(t *testing.T) {
+	ta := newTestApp(t)
+	f := &fakeMealie{}
+	enableMealie(t, ta, f)
+	ta.App.Mealie = &deadlineMealie{fakeMealie: f}
+	ta.h = ta.App.Handler()
+	ta.POST("/api/mealie/recipes/sync", nil)
+	if !ta.App.Mealie.(*deadlineMealie).hadDeadline {
+		t.Fatal("sync context has no deadline")
+	}
+}
+
+type deadlineMealie struct {
+	*fakeMealie
+	hadDeadline bool
+}
+
+func (d *deadlineMealie) ListRecipes(ctx context.Context) ([]mealie.RecipeSummary, error) {
+	_, d.hadDeadline = ctx.Deadline()
+	return d.fakeMealie.ListRecipes(ctx)
+}
+
+func TestRecipesListSortedCaseInsensitive(t *testing.T) {
+	ta := newTestApp(t)
+	enableMealie(t, ta, &fakeMealie{})
+	ta.App.DB.Create(&models.MealieRecipe{ID: "1", Slug: "z", Name: "Zucchini"})
+	ta.App.DB.Create(&models.MealieRecipe{ID: "2", Slug: "a", Name: "apple pie"})
+	ta.App.DB.Create(&models.MealieRecipe{ID: "3", Slug: "b", Name: "Banana"})
+	l := ta.GET("/api/mealie/recipes").List()
+	if len(l) != 3 || l[0].(map[string]any)["slug"] != "a" || l[2].(map[string]any)["slug"] != "z" {
+		t.Fatalf("list = %v", l)
+	}
+}
+
 func TestRecipesListSortedByName(t *testing.T) {
 	ta := newTestApp(t)
 	enableMealie(t, ta, &fakeMealie{})

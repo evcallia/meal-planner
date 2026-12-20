@@ -509,6 +509,29 @@ func TestListRecipesMissingTotalPages(t *testing.T) {
 	}
 }
 
+func TestListRecipesPageCap(t *testing.T) {
+	var page strings.Builder
+	page.WriteString(`{"items":[`)
+	for i := 0; i < listPageSize; i++ {
+		if i > 0 {
+			page.WriteString(",")
+		}
+		fmt.Fprintf(&page, `{"id":"i%d","slug":"s%d","name":"N%d"}`, i, i, i)
+	}
+	page.WriteString(`]}`)
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(page.String()))
+	}}
+	c := New(f.server(t).URL, "tok", nil)
+	if got, err := c.ListRecipes(context.Background()); err == nil || got != nil {
+		t.Fatalf("want error and no partial list, got %d recipes, err %v", len(got), err)
+	}
+	if len(f.reqs) != maxListPages {
+		t.Fatalf("requests = %d", len(f.reqs))
+	}
+}
+
 func TestRecipeIngredientsParsesRecipe(t *testing.T) {
 	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if r.URL.Path != "/api/recipes/tacos" {

@@ -134,12 +134,15 @@ func (c *Client) doJSON(ctx context.Context, method, path, query string, in, out
 // RecipeSummary is the list-view identity of a Mealie recipe.
 type RecipeSummary struct{ ID, Slug, Name string }
 
-const listPageSize = 200
+const (
+	listPageSize = 200
+	maxListPages = 100
+)
 
 // ListRecipes returns every recipe, ordered by name so paging is stable.
 func (c *Client) ListRecipes(ctx context.Context) ([]RecipeSummary, error) {
 	out := []RecipeSummary{}
-	for page := 1; ; page++ {
+	for page := 1; page <= maxListPages; page++ {
 		var res struct {
 			Items []struct {
 				ID   string `json:"id"`
@@ -160,6 +163,7 @@ func (c *Client) ListRecipes(ctx context.Context) ([]RecipeSummary, error) {
 			return out, nil
 		}
 	}
+	return nil, fmt.Errorf("mealie list recipes: more than %d pages", maxListPages)
 }
 
 // RecipeIngredients returns the recipe's ingredients as text lines.
