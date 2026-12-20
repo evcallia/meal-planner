@@ -38,6 +38,14 @@ type App struct {
 	// than /status are then left unregistered (404).
 	RecipeImports   *recipeimport.Store
 	MealiePublicURL string
+	// Mealie is nil when Mealie is not configured; its routes other than
+	// /status are then left unregistered (404).
+	Mealie MealieReader
+	// Now is the clock for the sync throttle; tests replace it.
+	Now func() time.Time
+
+	mealieMu       sync.Mutex // single-flights syncs and guards MealieSyncedAt
+	MealieSyncedAt time.Time
 	// FreeBytes reports free space for a path; tests replace it.
 	FreeBytes func(path string) (uint64, error)
 	oidc      *oidcClient
@@ -237,6 +245,12 @@ func (a *App) Handler() http.Handler {
 		mux.HandleFunc("POST /api/recipe-imports", auth(sameOrigin(a.handleRecipeImportUpload)))
 		mux.HandleFunc("GET /api/recipe-imports", auth(a.handleRecipeImportList))
 		mux.HandleFunc("POST /api/recipe-imports/{id}/retry", auth(sameOrigin(a.handleRecipeImportRetry)))
+	}
+
+	mux.HandleFunc("GET /api/mealie/status", auth(a.handleMealieStatus))
+	if a.Mealie != nil {
+		mux.HandleFunc("GET /api/mealie/recipes", auth(a.handleMealieRecipes))
+		mux.HandleFunc("POST /api/mealie/recipes/sync", auth(sameOrigin(a.handleMealieSync)))
 	}
 
 	// Unknown /api paths → 404 JSON (before the SPA catch-all).

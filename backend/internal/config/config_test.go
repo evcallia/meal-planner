@@ -343,3 +343,12 @@ func TestRecipeImportConfiguredNeedsAllThree(t *testing.T) {
 		}
 	}
 }
+
+func TestMealieConfigured(t *testing.T) {
+	if (&Settings{MealieURL: "http://m", MealieToken: "t"}).MealieConfigured() != true {
+		t.Fatal("url and token set: want configured")
+	}
+	if (&Settings{MealieURL: "http://m"}).MealieConfigured() || (&Settings{MealieToken: "t"}).MealieConfigured() {
+		t.Fatal("missing url or token: want not configured")
+	}
+}

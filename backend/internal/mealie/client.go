@@ -136,7 +136,7 @@ type RecipeSummary struct{ ID, Slug, Name string }
 
 const listPageSize = 200
 
-// ListRecipes returns every recipe, following Mealie's page counter.
+// ListRecipes returns every recipe, ordered by name so paging is stable.
 func (c *Client) ListRecipes(ctx context.Context) ([]RecipeSummary, error) {
 	out := []RecipeSummary{}
 	for page := 1; ; page++ {
@@ -148,14 +148,15 @@ func (c *Client) ListRecipes(ctx context.Context) ([]RecipeSummary, error) {
 			} `json:"items"`
 			TotalPages int `json:"totalPages"`
 		}
-		q := fmt.Sprintf("page=%d&perPage=%d", page, listPageSize)
+		q := fmt.Sprintf("page=%d&perPage=%d&orderBy=name&orderDirection=asc", page, listPageSize)
 		if err := c.doJSON(ctx, http.MethodGet, "/api/recipes", q, nil, &res); err != nil {
 			return nil, err
 		}
 		for _, it := range res.Items {
 			out = append(out, RecipeSummary{ID: it.ID, Slug: it.Slug, Name: it.Name})
 		}
-		if page >= res.TotalPages || len(res.Items) == 0 {
+		// A full page keeps paging even when totalPages is missing.
+		if len(res.Items) == 0 || (page >= res.TotalPages && len(res.Items) < listPageSize) {
 			return out, nil
 		}
 	}

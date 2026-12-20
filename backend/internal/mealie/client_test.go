@@ -3,6 +3,7 @@ package mealie
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -475,6 +476,35 @@ func TestListRecipesPages(t *testing.T) {
 		t.Fatalf("got %v want %v", got, want)
 	}
 	if len(f.reqs) != 2 || f.reqs[0].Auth != "Bearer tok" || !strings.Contains(f.reqs[0].Query, "perPage=200") {
+		t.Fatalf("reqs %+v", f.reqs)
+	}
+}
+
+func TestListRecipesMissingTotalPages(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("page") {
+		case "1":
+			items := make([]string, listPageSize)
+			for i := range items {
+				items[i] = fmt.Sprintf(`{"id":"i%d","slug":"s%d","name":"N%d"}`, i, i, i)
+			}
+			w.Write([]byte(`{"items":[` + strings.Join(items, ",") + `]}`))
+		case "2":
+			w.Write([]byte(`{"items":[{"id":"z","slug":"zz","name":"Zz"}]}`))
+		default:
+			w.WriteHeader(400)
+		}
+	}}
+	c := New(f.server(t).URL, "tok", nil)
+	got, err := c.ListRecipes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != listPageSize+1 || got[listPageSize].ID != "z" {
+		t.Fatalf("got %d recipes", len(got))
+	}
+	if len(f.reqs) != 2 || !strings.Contains(f.reqs[0].Query, "orderBy=name&orderDirection=asc") {
 		t.Fatalf("reqs %+v", f.reqs)
 	}
 }

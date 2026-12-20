@@ -1,0 +1,90 @@
+package app
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"time"
+
+	"gorm.io/gorm"
+
+	"mealplanner/internal/httpx"
+	"mealplanner/internal/mealie"
+	"mealplanner/internal/models"
+	"mealplanner/internal/session"
+)
+
+const mealieSyncThrottle = 15 * time.Minute
+
+// MealieReader is the part of the Mealie client the app uses.
+type MealieReader interface {
+	ListRecipes(ctx context.Context) ([]mealie.RecipeSummary, error)
+	RecipeIngredients(ctx context.Context, slug string) ([]string, error)
+}
+
+func (a *App) now() time.Time {
+	if a.Now != nil {
+		return a.Now()
+	}
+	return time.Now()
+}
+
+func (a *App) handleMealieStatus(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"enabled":    a.Mealie != nil,
+		"public_url": a.MealiePublicURL,
+	})
+}
+
+func (a *App) handleMealieRecipes(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
+	var rows []models.MealieRecipe
+	if err := a.DB.Order("name").Find(&rows).Error; err != nil {
+		log.Printf("mealie: list failed: %v", err)
+		httpx.Detail(w, http.StatusInternalServerError, "Could not list recipes")
+		return
+	}
+	out := make([]map[string]string, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, map[string]string{"id": row.ID, "slug": row.Slug, "name": row.Name})
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// handleMealieSync refreshes the name table; a sync within the throttle
+// window of the last success is skipped unless force=1.
+func (a *App) handleMealieSync(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
+	a.mealieMu.Lock()
+	defer a.mealieMu.Unlock()
+	if r.URL.Query().Get("force") != "1" && !a.MealieSyncedAt.IsZero() &&
+		a.now().Sub(a.MealieSyncedAt) < mealieSyncThrottle {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"synced": false, "count": 0})
+		return
+	}
+	list, err := a.Mealie.ListRecipes(r.Context())
+	if err != nil {
+		log.Printf("mealie: sync failed: %v", err)
+		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
+		return
+	}
+	at := a.now()
+	rows := make([]models.MealieRecipe, 0, len(list))
+	for _, it := range list {
+		rows = append(rows, models.MealieRecipe{ID: it.ID, Slug: it.Slug, Name: it.Name, SyncedAt: at})
+	}
+	err = a.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("1 = 1").Delete(&models.MealieRecipe{}).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		return tx.CreateInBatches(rows, 200).Error
+	})
+	if err != nil {
+		log.Printf("mealie: store failed: %v", err)
+		httpx.Detail(w, http.StatusInternalServerError, "Could not store recipes")
+		return
+	}
+	a.MealieSyncedAt = at
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"synced": true, "count": len(rows)})
+}

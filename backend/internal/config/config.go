@@ -272,8 +272,13 @@ func (s *Settings) ValidateSecurity() error {
 	return nil
 }
 
+// MealieConfigured reports whether Mealie credentials are present.
+func (s *Settings) MealieConfigured() bool {
+	return s.MealieURL != "" && s.MealieToken != ""
+}
+
 // RecipeImportConfigured reports whether photo recipe import has everything it
 // needs: an import directory and Mealie credentials.
 func (s *Settings) RecipeImportConfigured() bool {
-	return s.RecipeImportDir != "" && s.MealieURL != "" && s.MealieToken != ""
+	return s.RecipeImportDir != "" && s.MealieConfigured()
 }
