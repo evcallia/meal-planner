@@ -75,17 +75,7 @@ func (a *App) recipeKeeperKick() {
 // upsertSectionDefault mirrors grocery._upsert_section_default: remember the
 // section an item was placed in (leaves store_id untouched).
 func upsertSectionDefault(db *gorm.DB, itemName, sectionName string) error {
-	normalized := strings.ToLower(strings.TrimSpace(itemName))
-	var def models.ItemDefault
-	err := db.Where("item_name = ?", normalized).First(&def).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return db.Create(&models.ItemDefault{ItemName: normalized, SectionName: &sectionName}).Error
-	}
-	if err != nil {
-		return err
-	}
-	def.SectionName = &sectionName
-	return db.Save(&def).Error
+	return grocery.UpsertSectionDefault(db, itemName, sectionName)
 }
 
 // storeDefaultFor returns the remembered store for an item name, if any.

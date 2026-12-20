@@ -58,3 +58,39 @@ func TestEnsureSectionLocksTheNormalizedName(t *testing.T) {
 		t.Fatalf("lock keys = %v", keys)
 	}
 }
+
+// A row placed by the source category teaches item_defaults that section,
+// keeping a remembered store; a remembered section or Uncategorized does not.
+func TestPlaceSectionLearnsTheCategory(t *testing.T) {
+	g := sectionDB(t)
+	g.Create(&models.GrocerySection{ID: models.NewID(), Name: "Herbs", Position: 0})
+	store := models.Store{ID: models.NewID(), Name: "Market"}
+	g.Create(&store)
+	g.Create(&models.ItemDefault{ID: models.NewID(), ItemName: "basil", StoreID: &store.ID})
+	pantry := "Pantry"
+	g.Create(&models.ItemDefault{ID: models.NewID(), ItemName: "rice", SectionName: &pantry})
+	now := time.Now()
+
+	for _, c := range [][2]string{{"Basil", "herbs"}, {"Lime", " Produce "}, {"Rice", "Grains"}, {"Mystery", ""}} {
+		if _, _, err := PlaceSection(g, c[0], c[1], now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]string{"basil": "Herbs", "lime": "Produce", "rice": "Pantry"}
+	for item, sec := range want {
+		var d models.ItemDefault
+		if err := g.First(&d, "item_name = ?", item).Error; err != nil || d.SectionName == nil || *d.SectionName != sec {
+			t.Errorf("%s default = %+v (%v), want %s", item, d.SectionName, err, sec)
+		}
+	}
+	var basil models.ItemDefault
+	g.First(&basil, "item_name = ?", "basil")
+	if basil.StoreID == nil || *basil.StoreID != store.ID {
+		t.Errorf("basil store = %v", basil.StoreID)
+	}
+	var n int64
+	g.Model(&models.ItemDefault{}).Where("item_name = ?", "mystery").Count(&n)
+	if n != 0 {
+		t.Error("Uncategorized placement was learned")
+	}
+}

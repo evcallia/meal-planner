@@ -3,6 +3,7 @@
 package grocery
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -101,7 +102,31 @@ func PlaceSection(db *gorm.DB, name, category string, now time.Time) (uuid.UUID,
 		return EnsureSection(db, strings.TrimSpace(*def.SectionName), now)
 	}
 	if c := strings.TrimSpace(category); c != "" {
-		return EnsureSection(db, c, now)
+		id, created, err := EnsureSection(db, c, now)
+		if err != nil {
+			return uuid.Nil, false, err
+		}
+		// Remember the category's section; any remembered store is kept.
+		var sec models.GrocerySection
+		if err := db.First(&sec, "id = ?", id).Error; err != nil {
+			return uuid.Nil, false, err
+		}
+		return id, created, UpsertSectionDefault(db, name, sec.Name)
 	}
 	return EnsureSection(db, "Uncategorized", now)
+}
+
+// UpsertSectionDefault remembers sectionName for an item, keeping its store.
+func UpsertSectionDefault(db *gorm.DB, itemName, sectionName string) error {
+	normalized := strings.ToLower(strings.TrimSpace(itemName))
+	var def models.ItemDefault
+	err := db.Where("item_name = ?", normalized).First(&def).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return db.Create(&models.ItemDefault{ItemName: normalized, SectionName: &sectionName}).Error
+	}
+	if err != nil {
+		return err
+	}
+	def.SectionName = &sectionName
+	return db.Save(&def).Error
 }

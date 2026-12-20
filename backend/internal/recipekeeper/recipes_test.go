@@ -125,6 +125,12 @@ func TestInboundCreatesSectionFromRKCategoryWhenMissing(t *testing.T) {
 		t.Fatal("Milk was not imported")
 	}
 	assertSectionName(t, db, milk.SectionID, fridge)
+	for item, want := range map[string]string{"cilantro": "Produce", "ginger": "Canned Goods & Soups", "milk": fridge} {
+		var d models.ItemDefault
+		if err := db.First(&d, "item_name = ?", item).Error; err != nil || d.SectionName == nil || *d.SectionName != want {
+			t.Errorf("%s default section = %v (%v), want %s", item, d.SectionName, err, want)
+		}
+	}
 	if err := db.First(&models.GrocerySection{}, "LOWER(name) = LOWER(?)", "Dairy").Error; err == nil {
 		t.Error("a Dairy section should not exist — item_defaults must take precedence over RK's category before it is ever created")
 	}

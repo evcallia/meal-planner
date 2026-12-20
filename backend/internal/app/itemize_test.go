@@ -371,7 +371,7 @@ func TestItemizeCreatesMissingRememberedSection(t *testing.T) {
 }
 
 // With no remembered section the item's source category is used, created if
-// missing; a remembered section still wins; neither is written back.
+// missing, and remembered; a remembered section still wins.
 func TestItemizeUsesCategoryWhenNothingRemembered(t *testing.T) {
 	ta := newItemizeApp(t)
 	seedGrocerySection(t, ta, "Dairy", 0)
@@ -400,9 +400,13 @@ func TestItemizeUsesCategoryWhenNothingRemembered(t *testing.T) {
 	if got, _ := resp.Obj()["created_sections"].([]any); len(got) != 2 {
 		t.Errorf("created_sections = %v", got)
 	}
-	ta.App.DB.Model(&models.ItemDefault{}).Where("item_name = ?", "basil").Count(&n)
-	if n != 0 {
-		t.Error("itemize wrote an item default")
+	for item, want := range map[string]string{"basil": "Herbs", "onion": "Dairy"} {
+		if row, ok := findItemDefault(ta, item); !ok || row.SectionName == nil || *row.SectionName != want {
+			t.Errorf("%s default section = %v, want %s", item, row.SectionName, want)
+		}
+	}
+	if _, ok := findItemDefault(ta, "mystery"); ok {
+		t.Error("an Uncategorized placement was remembered")
 	}
 }
 
