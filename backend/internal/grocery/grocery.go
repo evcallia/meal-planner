@@ -50,21 +50,45 @@ func UncategorizedSection(db *gorm.DB, now time.Time) (uuid.UUID, error) {
 	return id, err
 }
 
-// EnsureSection returns the section with this name (case-insensitive),
+// EnsureSection returns the section with this name (trimmed, any case),
 // appending it after the last section if missing; created reports that.
 func EnsureSection(db *gorm.DB, name string, now time.Time) (id uuid.UUID, created bool, err error) {
-	var sec models.GrocerySection
-	if err := db.First(&sec, "LOWER(name) = LOWER(?)", name).Error; err == nil {
-		return sec.ID, false, nil
-	}
-	var maxPos struct{ P int }
-	db.Model(&models.GrocerySection{}).
-		Select("COALESCE(MAX(position), -1) AS p").Scan(&maxPos)
-	sec = models.GrocerySection{ID: models.NewID(), Name: name, Position: maxPos.P + 1, CreatedAt: now}
-	if err := db.Create(&sec).Error; err != nil {
+	name = strings.TrimSpace(name)
+	key := strings.ToLower(name)
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := lockSectionName(tx, key); err != nil {
+			return err
+		}
+		var sec models.GrocerySection
+		if err := tx.First(&sec, "LOWER(TRIM(name)) = ?", key).Error; err == nil {
+			id = sec.ID
+			return nil
+		}
+		var maxPos struct{ P int }
+		if err := tx.Model(&models.GrocerySection{}).
+			Select("COALESCE(MAX(position), -1) AS p").Scan(&maxPos).Error; err != nil {
+			return err
+		}
+		sec = models.GrocerySection{ID: models.NewID(), Name: name, Position: maxPos.P + 1, CreatedAt: now}
+		if err := tx.Create(&sec).Error; err != nil {
+			return err
+		}
+		id, created = sec.ID, true
+		return nil
+	})
+	if err != nil {
 		return uuid.Nil, false, err
 	}
-	return sec.ID, true, nil
+	return id, created, nil
+}
+
+// lockSectionName serializes section creation per name until the transaction
+// ends. Postgres only; SQLite runs one writer at a time anyway.
+var lockSectionName = func(tx *gorm.DB, key string) error {
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "grocery_section:"+key).Error
 }
 
 // PlaceSection picks the section for a new item: its remembered section,
