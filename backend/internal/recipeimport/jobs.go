@@ -146,6 +146,12 @@ func readText(r *os.Root, dir, name string) (string, bool) {
 	return strings.TrimSpace(string(b)), true
 }
 
+// isFile reports whether name is a regular file, whatever its size.
+func isFile(r *os.Root, name string) bool {
+	fi, err := r.Lstat(name)
+	return err == nil && fi.Mode().IsRegular()
+}
+
 func isRealDir(r *os.Root, name string) bool {
 	fi, err := r.Lstat(name)
 	return err == nil && fi.IsDir()
@@ -286,10 +292,12 @@ func load(r *os.Root, state, id string) Job {
 		}
 	case dirDone:
 		j.State = "creating"
-		if msg, ok := readText(r, dir, "failed.txt"); ok {
-			j.State, j.Error = "failed", msg
-		} else if msg, ok := readText(r, dir, "error.txt"); ok {
-			j.State, j.Error = "failed", msg
+		for _, f := range []string{"failed.txt", "error.txt"} {
+			if isFile(r, rel(dir, f)) {
+				j.Error, _ = readText(r, dir, f)
+				j.State = "failed"
+				break
+			}
 		}
 	}
 	return j
@@ -378,8 +386,7 @@ func (s Store) hasFailedTxt(id string) bool {
 		return false
 	}
 	defer r.Close()
-	_, ok := readText(r, rel(dirDone, id), "failed.txt")
-	return ok
+	return isFile(r, rel(dirDone, id, "failed.txt"))
 }
 
 // locate returns the state dir holding id.
@@ -531,8 +538,10 @@ func (s Store) Archive(id string, slugs []string) error {
 
 // Requeue retries a failed done/ job. A Mealie-side failure (result.json and
 // mealie_error.txt, no error.txt) stays in done/ with created.json so the
-// processor reuses it. A runner failure returns to queue/ with all run state
-// removed, moving via tmp/; a failure after the first rename leaves it in tmp/.
+// processor reuses it. A runner failure has its run state removed in done/,
+// then is renamed straight to queue/. failed.txt is removed last in both
+// cases: while it exists the processor skips the job, and an interrupted
+// retry leaves a failed job the user can retry again.
 func (s Store) Requeue(id string) error {
 	r, state, err := s.openLocated(id)
 	if err != nil {
@@ -543,27 +552,31 @@ func (s Store) Requeue(id string) error {
 		return ErrNotFailed
 	}
 	dir := rel(dirDone, id)
-	_, hasFailed := readText(r, dir, "failed.txt")
-	_, hasErr := readText(r, dir, "error.txt")
+	hasFailed := isFile(r, rel(dir, "failed.txt"))
+	hasErr := isFile(r, rel(dir, "error.txt"))
 	if !hasFailed && !hasErr {
 		return ErrNotFailed
 	}
-	if _, hasResult := readText(r, dir, "result.json"); hasResult && !hasErr {
-		if _, mealieFailed := readText(r, dir, "mealie_error.txt"); mealieFailed {
-			return removeAll(r, dir, "failed.txt", "mealie_tries", "mealie_error.txt", "mealie_retry_at", "notified")
+	if !hasErr && isFile(r, rel(dir, "result.json")) && isFile(r, rel(dir, "mealie_error.txt")) {
+		return removeAll(r, dir, "mealie_tries", "mealie_error.txt", "mealie_retry_at", "notified", "failed.txt")
+	}
+	if !hasFailed {
+		msg, _ := readText(r, dir, "error.txt")
+		if err := writeFile(r, rel(dir, "failed.txt"), truncMsg(msg)); err != nil {
+			return err
 		}
 	}
-	tmp := rel(dirTmp, id)
-	if err := r.MkdirAll(dirTmp, 0o750); err != nil {
+	if err := removeAll(r, dir, "error.txt", "mealie_error.txt", "mealie_tries", ".attempts", "result.json", "notified", "created.json", "mealie_retry_at"); err != nil {
 		return err
 	}
-	if err := r.Rename(dir, tmp); err != nil {
+	if err := r.MkdirAll(dirQueue, 0o750); err != nil {
 		return err
 	}
-	if err := removeAll(r, tmp, "error.txt", "failed.txt", "mealie_error.txt", "mealie_tries", ".attempts", "result.json", "notified", "created.json", "mealie_retry_at"); err != nil {
+	q := rel(dirQueue, id)
+	if err := r.Rename(dir, q); err != nil {
 		return err
 	}
-	return r.Rename(tmp, rel(dirQueue, id))
+	return removeAll(r, q, "failed.txt")
 }
 
 // removeAll deletes the named files in dir, ignoring ones already gone.
@@ -576,11 +589,19 @@ func removeAll(r *os.Root, dir string, names ...string) error {
 	return nil
 }
 
-// Prune deletes archive/ jobs created more than olderThan ago.
+// Prune deletes archive/ jobs and failed done/ jobs (failed.txt) created
+// more than olderThan ago.
 func (s Store) Prune(olderThan time.Duration) error {
-	jobs, err := s.list(dirArchive)
-	if err != nil || len(jobs) == 0 {
+	archived, err := s.list(dirArchive)
+	if err != nil {
 		return err
+	}
+	done, err := s.list(dirDone)
+	if err != nil {
+		return err
+	}
+	if len(archived) == 0 && len(done) == 0 {
+		return nil
 	}
 	r, err := s.open()
 	if err != nil {
@@ -589,13 +610,17 @@ func (s Store) Prune(olderThan time.Duration) error {
 	defer r.Close()
 	cutoff := time.Now().Add(-olderThan)
 	var errs []error
-	for _, j := range jobs {
-		if j.CreatedAt.Before(cutoff) {
-			if err := r.RemoveAll(rel(dirArchive, j.ID)); err != nil {
-				errs = append(errs, err)
+	prune := func(state string, jobs []Job, keep func(Job) bool) {
+		for _, j := range jobs {
+			if j.CreatedAt.Before(cutoff) && !keep(j) {
+				if err := r.RemoveAll(rel(state, j.ID)); err != nil {
+					errs = append(errs, err)
+				}
 			}
 		}
 	}
+	prune(dirArchive, archived, func(Job) bool { return false })
+	prune(dirDone, done, func(j Job) bool { return !isFile(r, rel(dirDone, j.ID, "failed.txt")) })
 	return errors.Join(errs...)
 }
 

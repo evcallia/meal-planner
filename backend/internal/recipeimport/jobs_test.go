@@ -222,8 +222,11 @@ func TestRequeueRunnerFailureFullReset(t *testing.T) {
 	if err := s.Requeue(id); err != nil {
 		t.Fatal(err)
 	}
-	if !exists(s, "queue", id, "job.json") || exists(s, "queue", id, "result.json") || exists(s, "queue", id, "created.json") {
+	if !exists(s, "queue", id, "job.json") || exists(s, "queue", id, "result.json") || exists(s, "queue", id, "created.json") || exists(s, "queue", id, "failed.txt") {
 		t.Fatal("expected full requeue")
+	}
+	if entries, _ := os.ReadDir(filepath.Join(s.Root, "tmp")); len(entries) != 0 {
+		t.Fatalf("job passed through tmp/: %v", entries)
 	}
 }
 
@@ -387,12 +390,12 @@ func TestSymlinksSkipped(t *testing.T) {
 	}
 }
 
-func TestRequeueLeavesDoneFirst(t *testing.T) {
+func TestRequeueRenameFailureKeepsJobInDone(t *testing.T) {
 	s := newStore(t)
 	id := enqueue(t, s)
 	move(t, s, id, "queue", "done")
 	write(t, s, "done", id, "error.txt", "boom")
-	// A non-empty queue/<id> makes the final rename fail.
+	// A non-empty queue/<id> makes the rename fail.
 	if err := os.MkdirAll(filepath.Join(s.Root, "queue", id, "blocker"), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -400,11 +403,91 @@ func TestRequeueLeavesDoneFirst(t *testing.T) {
 	if err := s.Requeue(id); err == nil {
 		t.Fatal("want rename failure")
 	}
-	if _, err := os.Lstat(filepath.Join(s.Root, "done", id)); err == nil {
-		t.Error("still in done/")
+	if err := s.Init(); err != nil {
+		t.Fatal(err)
 	}
-	if !exists(s, "tmp", id, "job.json") || exists(s, "tmp", id, "error.txt") {
-		t.Error("expected cleaned job in tmp/")
+	if !exists(s, "done", id, "1.jpg") || !exists(s, "done", id, "failed.txt") {
+		t.Error("expected job still failed in done/ with its photos")
+	}
+	if exists(s, "done", id, "error.txt") {
+		t.Error("error.txt not cleared")
+	}
+	if got := mustList(t, s); len(got) != 1 || got[0].State != "failed" || got[0].Error != "boom" {
+		t.Errorf("list %+v", got)
+	}
+}
+
+func TestRequeueCleanupFailureKeepsJobFailed(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	write(t, s, "done", id, "failed.txt", "boom")
+	// A non-empty directory where a run-state file should be makes cleanup fail.
+	os.MkdirAll(filepath.Join(s.Root, "done", id, ".attempts", "x"), 0o750)
+	if err := s.Requeue(id); err == nil {
+		t.Fatal("want cleanup failure")
+	}
+	if err := s.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(s, "done", id, "1.jpg") || !exists(s, "done", id, "failed.txt") {
+		t.Error("expected job still failed in done/ with its photos")
+	}
+}
+
+func TestRequeueMealieRemovesFailedLast(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	for f, c := range map[string]string{"result.json": "{}", "failed.txt": "x", "mealie_error.txt": "x"} {
+		write(t, s, "done", id, f, c)
+	}
+	os.MkdirAll(filepath.Join(s.Root, "done", id, "mealie_tries", "x"), 0o750)
+	if err := s.Requeue(id); err == nil {
+		t.Fatal("want cleanup failure")
+	}
+	if !exists(s, "done", id, "failed.txt") {
+		t.Error("failed.txt removed before the reset finished")
+	}
+}
+
+func TestRequeueLargeResultIsMealieRetry(t *testing.T) {
+	s := newStore(t)
+	id := enqueue(t, s)
+	move(t, s, id, "queue", "done")
+	big := `{"pad":"` + strings.Repeat("a", maxTextSize+1) + `"}`
+	for f, c := range map[string]string{"result.json": big, "created.json": `{"recipes":[]}`, "failed.txt": "x", "mealie_error.txt": "x"} {
+		write(t, s, "done", id, f, c)
+	}
+	if err := s.Requeue(id); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(s, "done", id, "result.json") || !exists(s, "done", id, "created.json") || exists(s, "queue", id, "job.json") {
+		t.Fatal("large result treated as a runner failure")
+	}
+}
+
+func TestPruneRemovesOldFailedJobs(t *testing.T) {
+	s := newStore(t)
+	oldFailed, newFailed, oldPending := enqueue(t, s), enqueue(t, s), enqueue(t, s)
+	old := time.Now().UTC().Add(-48 * time.Hour).Format(time.RFC3339)
+	for _, id := range []string{oldFailed, newFailed, oldPending} {
+		move(t, s, id, "queue", "done")
+	}
+	for _, id := range []string{oldFailed, oldPending} {
+		write(t, s, "done", id, "job.json", `{"id":"`+id+`","created_at":"`+old+`"}`)
+	}
+	write(t, s, "done", oldFailed, "failed.txt", "x")
+	write(t, s, "done", newFailed, "failed.txt", "x")
+	write(t, s, "done", oldPending, "error.txt", "x")
+	if err := s.Prune(24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if exists(s, "done", oldFailed, "job.json") {
+		t.Error("old failed job kept")
+	}
+	if !exists(s, "done", newFailed, "job.json") || !exists(s, "done", oldPending, "job.json") {
+		t.Error("removed too much")
 	}
 }
 
