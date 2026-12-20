@@ -143,7 +143,6 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/grocery/items/{itemId}/move", auth(a.handleMoveGroceryItem))
 	mux.HandleFunc("DELETE /api/grocery/items/{itemId}", auth(a.handleDeleteGroceryItem))
 	mux.HandleFunc("DELETE /api/grocery/items", auth(a.handleClearGroceryItems))
-	mux.HandleFunc("POST /api/grocery/itemize", auth(sameOrigin(a.handleItemize)))
 
 	// Pantry
 	mux.HandleFunc("GET /api/pantry", auth(a.handleListPantry))
@@ -253,6 +252,7 @@ func (a *App) Handler() http.Handler {
 		mux.HandleFunc("GET /api/mealie/recipes", auth(a.handleMealieRecipes))
 		mux.HandleFunc("POST /api/mealie/recipes/sync", auth(sameOrigin(a.handleMealieSync)))
 		mux.HandleFunc("GET /api/mealie/recipes/{id}/ingredients", auth(a.handleMealieIngredients))
+		mux.HandleFunc("POST /api/grocery/itemize", auth(sameOrigin(a.handleItemize)))
 	}
 
 	// Unknown /api paths → 404 JSON (before the SPA catch-all).

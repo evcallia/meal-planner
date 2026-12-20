@@ -9,6 +9,13 @@ import (
 	"mealplanner/internal/models"
 )
 
+func newItemizeApp(t *testing.T) *testApp {
+	t.Helper()
+	ta := newTestApp(t)
+	enableMealie(t, ta, &fakeMealie{})
+	return ta
+}
+
 func itemize(t *testing.T, ta *testApp, names []string, meals []map[string]any) *result {
 	t.Helper()
 	items := make([]map[string]any, 0, len(names))
@@ -51,7 +58,7 @@ func qty(item models.GroceryItem) string {
 }
 
 func TestItemizeCreatesNewItem(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	seedGrocerySection(t, ta, "Produce", 0)
 	c := ta.Collect(TestSub)
 	resp := itemize(t, ta, []string{"  Shallot "}, nil)
@@ -89,19 +96,19 @@ func TestItemizeCreatesNewItem(t *testing.T) {
 }
 
 func TestItemizeIncrementsEmptyQuantity(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	sec := seedGrocerySection(t, ta, "Produce", 0)
 	seedGroceryItem(t, ta, sec.ID, "Red pepper", 0, false)
 	itemize(t, ta, []string{"Red pepper"}, nil)
 
 	rows := groceryRows(t, ta, "Red pepper")
 	if len(rows) != 1 || qty(rows[0]) != "2" {
-		t.Fatalf("rows = %d qty = %s", len(rows), qty(rows[0]))
+		t.Fatalf("rows = %+v", rows)
 	}
 }
 
 func TestItemizeIncrementsInteger(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	sec := seedGrocerySection(t, ta, "Produce", 0)
 	it := seedGroceryItem(t, ta, sec.ID, "Red Pepper", 0, false)
 	ta.App.DB.Model(it).Update("quantity", "3")
@@ -114,7 +121,7 @@ func TestItemizeIncrementsInteger(t *testing.T) {
 }
 
 func TestItemizeFreeTextQuantityAddsRow(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	sec := seedGrocerySection(t, ta, "Meat", 0)
 	it := seedGroceryItem(t, ta, sec.ID, "Ground beef", 0, false)
 	ta.App.DB.Model(it).Update("quantity", "2 lbs")
@@ -139,7 +146,7 @@ func TestItemizeFreeTextQuantityAddsRow(t *testing.T) {
 }
 
 func TestItemizeBumpsCountableSiblingOfFreeText(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	sec := seedGrocerySection(t, ta, "Meat", 0)
 	it := seedGroceryItem(t, ta, sec.ID, "Ground beef", 0, false)
 	ta.App.DB.Model(it).Update("quantity", "2 lbs")
@@ -155,7 +162,7 @@ func TestItemizeBumpsCountableSiblingOfFreeText(t *testing.T) {
 }
 
 func TestItemizeIgnoresCheckedMatch(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	sec := seedGrocerySection(t, ta, "Produce", 0)
 	seedGroceryItem(t, ta, sec.ID, "Onion", 0, true)
 	itemize(t, ta, []string{"Onion"}, nil)
@@ -177,7 +184,7 @@ func TestItemizeIgnoresCheckedMatch(t *testing.T) {
 }
 
 func TestItemizeSameNameTwiceInOneRequest(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	itemize(t, ta, []string{"Lime", "lime"}, nil)
 
 	rows := groceryRows(t, ta, "Lime")
@@ -187,7 +194,7 @@ func TestItemizeSameNameTwiceInOneRequest(t *testing.T) {
 }
 
 func TestItemizeMarksMealLines(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	note := seedMealNote(t, ta)
 	ta.App.DB.Create(&models.MealItem{MealNoteID: note.ID, LineIndex: 0, Itemized: false})
 	ta.App.DB.Create(&models.MealItem{MealNoteID: note.ID, LineIndex: 1, Itemized: false})
@@ -220,7 +227,7 @@ func TestItemizeMarksMealLines(t *testing.T) {
 }
 
 func TestItemizeRejectsBadDate(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	resp := ta.POST("/api/grocery/itemize", map[string]any{
 		"items": []map[string]any{{"name": "Oats"}},
 		"meals": []map[string]any{{"date": "soon", "line_index": 0}},
@@ -234,7 +241,7 @@ func TestItemizeRejectsBadDate(t *testing.T) {
 }
 
 func TestItemizeUsesItemDefaultSection(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	seedGrocerySection(t, ta, "Produce", 0)
 	store := models.Store{Name: "Market"}
 	if err := ta.App.DB.Create(&store).Error; err != nil {
@@ -261,7 +268,7 @@ func TestItemizeUsesItemDefaultSection(t *testing.T) {
 }
 
 func TestItemizeSkipsBlankNames(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	itemize(t, ta, []string{"", "   "}, nil)
 
 	var n int64
@@ -272,7 +279,7 @@ func TestItemizeSkipsBlankNames(t *testing.T) {
 }
 
 func TestItemizeRejectsCrossOrigin(t *testing.T) {
-	ta := newTestApp(t)
+	ta := newItemizeApp(t)
 	req := httptest.NewRequest("POST", "/api/grocery/itemize", strings.NewReader(`{"items":[{"name":"Oats"}]}`))
 	req.Header.Set("Origin", "https://evil.example")
 	req.AddCookie(ta.Cookie)
@@ -283,6 +290,30 @@ func TestItemizeRejectsCrossOrigin(t *testing.T) {
 	}
 	if rows := groceryRows(t, ta, "Oats"); len(rows) != 0 {
 		t.Errorf("rows = %+v", rows)
+	}
+}
+
+func TestItemizeRoute404WhenOff(t *testing.T) {
+	ta := newTestApp(t)
+	resp := ta.POST("/api/grocery/itemize", map[string]any{"items": []map[string]any{{"name": "Oats"}}})
+	if resp.Status != 404 {
+		t.Fatalf("status = %d", resp.Status)
+	}
+}
+
+func TestItemizeDetail(t *testing.T) {
+	cases := []struct {
+		added, bumped int
+		want          string
+	}{
+		{3, 0, "added 3 items from recipes"},
+		{0, 1, "updated 1 item from recipes"},
+		{3, 2, "added 3 items, updated 2 items from recipes"},
+	}
+	for _, c := range cases {
+		if got := itemizeDetail(c.added, c.bumped); got != c.want {
+			t.Errorf("itemizeDetail(%d, %d) = %q, want %q", c.added, c.bumped, got, c.want)
+		}
 	}
 }
 
