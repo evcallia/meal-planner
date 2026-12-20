@@ -103,6 +103,15 @@ func grocerySectionJSON(section *models.GrocerySection, refsByKey map[string][]r
 // queries rather than one per item. Keyed by collapse key, matching how
 // RecipeKeeperLink addresses grocery rows (see models.RecipeKeeperLink).
 func recipeRefsByKey(db *gorm.DB) map[string][]recipekeeper.RecipeRef {
+	out := rkRecipeRefsByKey(db)
+	for k, refs := range mealieRefsByKey(db, nil) {
+		out[k] = append(out[k], refs...)
+	}
+	return out
+}
+
+// rkRecipeRefsByKey is recipeRefsByKey for Recipe Keeper links only.
+func rkRecipeRefsByKey(db *gorm.DB) map[string][]recipekeeper.RecipeRef {
 	out := map[string][]recipekeeper.RecipeRef{}
 	var links []models.RecipeKeeperLink
 	if err := db.Order("rk_position asc").
@@ -150,6 +159,13 @@ func recipeRefsByKey(db *gorm.DB) map[string][]recipekeeper.RecipeRef {
 // Ordering matches the bulk path (rk_position asc) so the same item lists its
 // recipes in the same order regardless of which endpoint returned it.
 func recipeRefsForKey(db *gorm.DB, name string, checked bool) []recipekeeper.RecipeRef {
+	out := rkRecipeRefsForKey(db, name, checked)
+	k := keyOf(name, checked)
+	return append(out, mealieRefsByKey(db, []rowKey{k})[recipekeeper.RowKey(k.name, k.checked)]...)
+}
+
+// rkRecipeRefsForKey is recipeRefsForKey for Recipe Keeper links only.
+func rkRecipeRefsForKey(db *gorm.DB, name string, checked bool) []recipekeeper.RecipeRef {
 	out := []recipekeeper.RecipeRef{}
 	var links []models.RecipeKeeperLink
 	if err := db.Where("mp_name = ? AND mp_checked = ? AND rk_recipe_id IS NOT NULL",

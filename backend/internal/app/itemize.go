@@ -35,7 +35,9 @@ type itemizeBumped struct {
 func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
 	var payload struct {
 		Items []struct {
-			Name string `json:"name"`
+			Name       string `json:"name"`
+			RecipeID   string `json:"recipe_id"`
+			RecipeName string `json:"recipe_name"`
 		} `json:"items"`
 		Meals []itemizeMeal `json:"meals"`
 	}
@@ -60,12 +62,13 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 	marked := []itemizeMarked{}
 	isCreated := map[uuid.UUID]bool{}
 	isBumped := map[uuid.UUID]bool{}
+	batch := models.NewID()
 	err := a.DB.Transaction(func(tx *gorm.DB) error {
 		var open []*models.GroceryItem
 		if err := tx.Where("checked = ?", false).Order("position asc, id asc").Find(&open).Error; err != nil {
 			return err
 		}
-		for _, it := range payload.Items {
+		for i, it := range payload.Items {
 			name := strings.TrimSpace(it.Name)
 			if name == "" {
 				continue
@@ -75,6 +78,9 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 				return err
 			}
 			if row != nil {
+				if err := linkMealieUnit(tx, batch, i, row.Name, it.RecipeID, it.RecipeName); err != nil {
+					return err
+				}
 				bumpCount++
 				// A row is reported once, with its quantity from before this request.
 				if !isCreated[row.ID] && !isBumped[row.ID] {
@@ -83,8 +89,18 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 				}
 				continue
 			}
+			if !hasOpenRow(open, name) {
+				// Links left by a deleted row of this name must not attach to the new one.
+				if err := tx.Where("mp_name = ? AND mp_checked = ?", keyOf(name, false).name, false).
+					Delete(&models.MealieLink{}).Error; err != nil {
+					return err
+				}
+			}
 			row, err = createItemizedRow(tx, name)
 			if err != nil {
+				return err
+			}
+			if err := linkMealieUnit(tx, batch, i, row.Name, it.RecipeID, it.RecipeName); err != nil {
 				return err
 			}
 			// Later names in this request must see the row just created.
@@ -125,6 +141,7 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 		return
 	}
 
+	a.relinkMealie(nil)
 	sections, err := a.loadGrocerySections()
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -144,7 +161,74 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 		a.recipeKeeperKick()
 	}
 	// marked lists only the meal lines that exist and were flagged.
-	httpx.WriteJSON(w, http.StatusOK, J{"sections": result, "created": created, "bumped": bumped, "marked": marked})
+	httpx.WriteJSON(w, http.StatusOK, J{
+		"sections": result, "created": created, "bumped": bumped, "marked": marked, "batch": batch.String(),
+	})
+}
+
+// handleItemizeAttribution hides (undone) or restores the Mealie attribution
+// one itemize request added. An unknown batch is a no-op, so a queued undo
+// of a pruned batch still succeeds.
+func (a *App) handleItemizeAttribution(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
+	batch, err := httpx.ParseUUID(r.PathValue("batch"))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var payload struct {
+		Undone *bool `json:"undone"`
+	}
+	if _, err := httpx.DecodeBody(r, &payload); err != nil || payload.Undone == nil {
+		httpx.ValidationError(w, "undone is required")
+		return
+	}
+	var undoneAt any
+	if *payload.Undone {
+		undoneAt = a.now()
+	}
+	if err := a.DB.Model(&models.MealieLink{}).Where("batch = ?", batch).
+		Update("undone_at", undoneAt).Error; err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	a.relinkMealie(nil)
+	sections, err := a.loadGrocerySections()
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	result := grocerySectionsJSON(a.DB, sections)
+	// Broadcast without the push/activity path: only attribution changed.
+	a.Broadcaster.BroadcastEvent("grocery.updated", J{"action": "replaced", "sections": result}, httpx.SourceID(r))
+	httpx.WriteJSON(w, http.StatusOK, J{"sections": result})
+}
+
+// linkMealieUnit attributes one unit of the row named name to a Mealie recipe;
+// a blank recipe id adds nothing. The title is the synced one, else recipeName.
+func linkMealieUnit(tx *gorm.DB, batch uuid.UUID, seq int, name, recipeID, recipeName string) error {
+	recipeID = strings.TrimSpace(recipeID)
+	if recipeID == "" {
+		return nil
+	}
+	var rec models.MealieRecipe
+	if tx.Where("id = ?", recipeID).Limit(1).Find(&rec).RowsAffected > 0 {
+		recipeName = rec.Name
+	}
+	k := keyOf(name, false)
+	return tx.Create(&models.MealieLink{
+		Batch: batch, MPName: k.name, MPChecked: false,
+		RecipeID: recipeID, RecipeName: strings.TrimSpace(recipeName), CreatedAt: models.NowUTC(), Seq: seq,
+	}).Error
+}
+
+func hasOpenRow(open []*models.GroceryItem, name string) bool {
+	want := keyOf(name, false).name
+	for _, row := range open {
+		if keyOf(row.Name, false).name == want {
+			return true
+		}
+	}
+	return false
 }
 
 // itemizeDetail phrases the notification, e.g. "added 3 items, updated 2 items from recipes".

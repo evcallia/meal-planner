@@ -302,6 +302,7 @@ func (a *App) handleReplaceGrocery(w http.ResponseWriter, r *http.Request, _ *se
 		httpx.WriteError(w, err)
 		return
 	}
+	a.relinkMealie(nil)
 
 	sections, err := a.loadGrocerySections()
 	if err != nil {
@@ -675,6 +676,7 @@ func (a *App) handleUpdateGroceryItem(w http.ResponseWriter, r *http.Request, _ 
 	// doc comment). That row exists in the database now but no client has
 	// been told about it; the broadcast below must not claim otherwise.
 	consumeTouchedSecondRow := false
+	retargetMealieLinks(a.DB, keyOf(oldName, oldChecked), keyOf(item.Name, item.Checked))
 	if a.RecipeKeeper != nil {
 		// Links are keyed by (name, checked) — Meal Planner mutates the row
 		// in place, so renaming or checking must retarget any link to follow
@@ -699,6 +701,9 @@ func (a *App) handleUpdateGroceryItem(w http.ResponseWriter, r *http.Request, _ 
 			a.DB.Where("id = ?", itemID).First(&item)
 		}
 	}
+
+	// ConsumeUnits may have deleted the row or created its checked sibling.
+	a.relinkMealie([]rowKey{keyOf(oldName, oldChecked), keyOf(item.Name, item.Checked), keyOf(item.Name, true)})
 
 	// Check/uncheck and renames get precise phrasing; the generic derivation
 	// ("updated X") covers quantity/store tweaks.
@@ -803,6 +808,8 @@ func (a *App) handleAddGroceryItem(w http.ResponseWriter, r *http.Request, _ *se
 		httpx.WriteError(w, err)
 		return
 	}
+	// Re-attaches links kept from a deleted row of the same name (undo of a delete).
+	a.relinkMealie([]rowKey{keyOf(item.Name, item.Checked)})
 	a.broadcast("grocery.updated", J{
 		"action": "item-added", "sectionId": item.SectionID.String(), "item": a.groceryItemJSON(&item),
 	}, r)
@@ -898,6 +905,7 @@ func (a *App) handleDeleteGroceryItem(w http.ResponseWriter, r *http.Request, _ 
 		httpx.WriteError(w, err)
 		return
 	}
+	a.relinkMealie([]rowKey{keyOf(item.Name, item.Checked)})
 	a.broadcast("grocery.updated", J{
 		"action": "item-deleted", "sectionId": sectionID.String(), "itemId": itemID.String(),
 		"pushDetail": "removed “" + item.Name + "”",
@@ -947,6 +955,7 @@ func (a *App) handleClearGroceryItems(w http.ResponseWriter, r *http.Request, _ 
 			}
 		}
 	}
+	a.relinkMealie(nil)
 	sections, err := a.loadGrocerySections()
 	if err != nil {
 		httpx.WriteError(w, err)

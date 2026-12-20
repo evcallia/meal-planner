@@ -253,6 +253,7 @@ func (a *App) Handler() http.Handler {
 		mux.HandleFunc("POST /api/mealie/recipes/sync", auth(sameOrigin(a.handleMealieSync)))
 		mux.HandleFunc("GET /api/mealie/recipes/{id}/ingredients", auth(a.handleMealieIngredients))
 		mux.HandleFunc("POST /api/grocery/itemize", auth(sameOrigin(a.handleItemize)))
+		mux.HandleFunc("PATCH /api/grocery/itemize/{batch}", auth(sameOrigin(a.handleItemizeAttribution)))
 	}
 
 	// Unknown /api paths → 404 JSON (before the SPA catch-all).
