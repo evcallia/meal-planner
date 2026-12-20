@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"mealplanner/internal/grocery"
@@ -17,6 +18,16 @@ import (
 type itemizeMeal struct {
 	Date      string `json:"date"`
 	LineIndex int    `json:"line_index"`
+}
+
+type itemizeMarked struct {
+	itemizeMeal
+	WasItemized bool `json:"was_itemized"`
+}
+
+type itemizeBumped struct {
+	ID               uuid.UUID `json:"id"`
+	PreviousQuantity *string   `json:"previous_quantity"`
 }
 
 // handleItemize adds reviewed ingredient names to the grocery list and marks
@@ -42,8 +53,13 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 		dates[i] = d
 	}
 
-	added, bumped := 0, 0
-	marked := []itemizeMeal{}
+	// created, bumped and marked are what an undo has to reverse.
+	added, bumpCount := 0, 0
+	created := []uuid.UUID{}
+	bumped := []itemizeBumped{}
+	marked := []itemizeMarked{}
+	isCreated := map[uuid.UUID]bool{}
+	isBumped := map[uuid.UUID]bool{}
 	err := a.DB.Transaction(func(tx *gorm.DB) error {
 		var open []*models.GroceryItem
 		if err := tx.Where("checked = ?", false).Order("position asc, id asc").Find(&open).Error; err != nil {
@@ -54,20 +70,27 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 			if name == "" {
 				continue
 			}
-			ok, err := bumpUnchecked(tx, open, name)
+			row, prev, err := bumpUnchecked(tx, open, name)
 			if err != nil {
 				return err
 			}
-			if ok {
-				bumped++
+			if row != nil {
+				bumpCount++
+				// A row is reported once, with its quantity from before this request.
+				if !isCreated[row.ID] && !isBumped[row.ID] {
+					isBumped[row.ID] = true
+					bumped = append(bumped, itemizeBumped{ID: row.ID, PreviousQuantity: prev})
+				}
 				continue
 			}
-			row, err := createItemizedRow(tx, name)
+			row, err = createItemizedRow(tx, name)
 			if err != nil {
 				return err
 			}
 			// Later names in this request must see the row just created.
 			open = append(open, row)
+			isCreated[row.ID] = true
+			created = append(created, row.ID)
 			added++
 		}
 		for i, m := range payload.Meals {
@@ -78,15 +101,22 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 			} else if err != nil {
 				return err
 			}
-			res := tx.Model(&models.MealItem{}).
-				Where("meal_note_id = ? AND line_index = ?", note.ID, m.LineIndex).
-				Update("itemized", true)
-			if res.Error != nil {
-				return res.Error
+			var item models.MealItem
+			err = tx.Where("meal_note_id = ? AND line_index = ?", note.ID, m.LineIndex).First(&item).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			} else if err != nil {
+				return err
 			}
-			if res.RowsAffected > 0 {
-				marked = append(marked, itemizeMeal{Date: httpx.FormatDate(dates[i]), LineIndex: m.LineIndex})
+			// Read before Update: gorm writes the new value back into item.
+			was := item.Itemized
+			if err := tx.Model(&item).Update("itemized", true).Error; err != nil {
+				return err
 			}
+			marked = append(marked, itemizeMarked{
+				itemizeMeal: itemizeMeal{Date: httpx.FormatDate(dates[i]), LineIndex: m.LineIndex},
+				WasItemized: was,
+			})
 		}
 		return nil
 	})
@@ -101,20 +131,20 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 		return
 	}
 	result := grocerySectionsJSON(a.DB, sections)
-	if added+bumped > 0 {
+	if added+bumpCount > 0 {
 		a.broadcast("grocery.updated", J{
 			"action": "replaced", "sections": result,
-			"pushDetail": itemizeDetail(added, bumped),
+			"pushDetail": itemizeDetail(added, bumpCount),
 		}, r)
 	}
 	for _, m := range marked {
 		a.broadcast("item.updated", J{"date": m.Date, "line_index": m.LineIndex, "itemized": true}, r)
 	}
-	if bumped > 0 {
+	if bumpCount > 0 {
 		a.recipeKeeperKick()
 	}
 	// marked lists only the meal lines that exist and were flagged.
-	httpx.WriteJSON(w, http.StatusOK, J{"sections": result, "marked": marked})
+	httpx.WriteJSON(w, http.StatusOK, J{"sections": result, "created": created, "bumped": bumped, "marked": marked})
 }
 
 // itemizeDetail phrases the notification, e.g. "added 3 items, updated 2 items from recipes".
@@ -130,8 +160,8 @@ func itemizeDetail(added, bumped int) string {
 }
 
 // bumpUnchecked adds one unit to the first open row of the same name whose
-// quantity is a plain count; false means none qualifies.
-func bumpUnchecked(tx *gorm.DB, open []*models.GroceryItem, name string) (bool, error) {
+// quantity is a plain count and returns it with its prior quantity; nil means none qualifies.
+func bumpUnchecked(tx *gorm.DB, open []*models.GroceryItem, name string) (*models.GroceryItem, *string, error) {
 	want := strings.ToLower(name)
 	for _, row := range open {
 		if strings.ToLower(strings.TrimSpace(row.Name)) != want {
@@ -141,12 +171,16 @@ func bumpUnchecked(tx *gorm.DB, open []*models.GroceryItem, name string) (bool, 
 		if !ok {
 			continue
 		}
+		prev := row.Quantity
 		grocery.SetQuantity(row, n+1)
 		err := tx.Model(&models.GroceryItem{}).Where("id = ?", row.ID).
 			Updates(map[string]any{"quantity": row.Quantity, "updated_at": models.NowUTC()}).Error
-		return err == nil, err
+		if err != nil {
+			return nil, nil, err
+		}
+		return row, prev, nil
 	}
-	return false, nil
+	return nil, nil, nil
 }
 
 // createItemizedRow appends a one-unit row in the item's remembered section

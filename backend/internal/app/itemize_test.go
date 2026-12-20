@@ -232,8 +232,69 @@ func TestItemizeMarksMealLines(t *testing.T) {
 	if len(marked) != 1 {
 		t.Fatalf("marked = %s", resp.Body)
 	}
-	if m := marked[0].(map[string]any); m["date"] != "2024-02-15" || m["line_index"] != float64(1) || len(m) != 2 {
+	if m := marked[0].(map[string]any); m["date"] != "2024-02-15" || m["line_index"] != float64(1) || m["was_itemized"] != false || len(m) != 3 {
 		t.Errorf("marked = %v", m)
+	}
+}
+
+// The response says what to reverse: rows created, rows bumped with their
+// quantity before the request, and each meal line's flag before it was set.
+func TestItemizeReportsWhatChanged(t *testing.T) {
+	ta := newItemizeApp(t)
+	sec := seedGrocerySection(t, ta, "Produce", 0)
+	pepper := seedGroceryItem(t, ta, sec.ID, "Red pepper", 0, false)
+	ta.App.DB.Model(pepper).Update("quantity", "3")
+	lime := seedGroceryItem(t, ta, sec.ID, "Lime", 1, false)
+	note := seedMealNote(t, ta)
+	ta.App.DB.Create(&models.MealItem{MealNoteID: note.ID, LineIndex: 0, Itemized: false})
+	ta.App.DB.Create(&models.MealItem{MealNoteID: note.ID, LineIndex: 1, Itemized: true})
+	resp := itemize(t, ta, []string{"Red pepper", "red pepper", "Shallot", "shallot", "Lime"}, []map[string]any{
+		{"date": "2024-02-15", "line_index": 0},
+		{"date": "2024-02-15", "line_index": 1},
+	})
+	body := resp.Obj()
+
+	shallot := groceryRows(t, ta, "Shallot")
+	if len(shallot) != 1 {
+		t.Fatalf("shallot rows = %+v", shallot)
+	}
+	created, _ := body["created"].([]any)
+	if len(created) != 1 || created[0] != shallot[0].ID.String() {
+		t.Errorf("created = %v", body["created"])
+	}
+	bumped, _ := body["bumped"].([]any)
+	if len(bumped) != 2 {
+		t.Fatalf("bumped = %v", body["bumped"])
+	}
+	want := map[string]any{pepper.ID.String(): "3", lime.ID.String(): nil}
+	for _, b := range bumped {
+		m := b.(map[string]any)
+		prev, ok := want[m["id"].(string)]
+		if !ok || m["previous_quantity"] != prev || len(m) != 2 {
+			t.Errorf("bumped entry = %v", m)
+		}
+		delete(want, m["id"].(string))
+	}
+	marked, _ := body["marked"].([]any)
+	if len(marked) != 2 {
+		t.Fatalf("marked = %v", body["marked"])
+	}
+	for i, wasItemized := range []bool{false, true} {
+		m := marked[i].(map[string]any)
+		if m["line_index"] != float64(i) || m["was_itemized"] != wasItemized {
+			t.Errorf("marked[%d] = %v", i, m)
+		}
+	}
+}
+
+func TestItemizeEmptyChangeListsAreArrays(t *testing.T) {
+	ta := newItemizeApp(t)
+	resp := itemize(t, ta, []string{" "}, nil)
+	body := resp.Obj()
+	for _, k := range []string{"created", "bumped", "marked"} {
+		if v, ok := body[k].([]any); !ok || len(v) != 0 {
+			t.Errorf("%s = %v", k, body[k])
+		}
 	}
 }
 
