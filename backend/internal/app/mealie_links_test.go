@@ -280,3 +280,18 @@ func TestItemizeAttributionWorksWithMealieOff(t *testing.T) {
 		t.Fatalf("status = %d", resp.Status)
 	}
 }
+
+// An undone batch's links outlive a new itemize of the same name, so its redo still works.
+func TestItemizeNewRowKeepsUndoneBatchLinks(t *testing.T) {
+	ta := newItemizeApp(t)
+	first := itemizeRecipes(t, ta, []map[string]any{line("Shallot", "a1", "Tacos")})
+	batch := first.Obj()["batch"].(string)
+	ta.DELETE("/api/grocery/items/" + listedItem(t, ta, "Shallot", false)["id"].(string))
+	ta.PATCH("/api/grocery/itemize/"+batch, map[string]any{"undone": true})
+	itemizeRecipes(t, ta, []map[string]any{line("Shallot", "b2", "Curry")})
+
+	ta.PATCH("/api/grocery/itemize/"+batch, map[string]any{"undone": false})
+	if got := refsOf(listedItem(t, ta, "Shallot", false)); !sameRefs(got, []ref{{"mealie:a1", "Tacos", 1}, {"mealie:b2", "Curry", 1}}) {
+		t.Errorf("shallot refs = %v", got)
+	}
+}
