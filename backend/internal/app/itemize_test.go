@@ -1,0 +1,341 @@
+package app
+
+import (
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"mealplanner/internal/models"
+)
+
+func itemize(t *testing.T, ta *testApp, names []string, meals []map[string]any) *result {
+	t.Helper()
+	items := make([]map[string]any, 0, len(names))
+	for _, n := range names {
+		items = append(items, map[string]any{"name": n})
+	}
+	if meals == nil {
+		meals = []map[string]any{}
+	}
+	resp := ta.POST("/api/grocery/itemize", map[string]any{"items": items, "meals": meals})
+	if resp.Status != 200 {
+		t.Fatalf("itemize status = %d: %s", resp.Status, resp.Body)
+	}
+	return resp
+}
+
+func groceryRows(t *testing.T, ta *testApp, name string) []models.GroceryItem {
+	t.Helper()
+	var rows []models.GroceryItem
+	if err := ta.App.DB.Where("LOWER(name) = LOWER(?)", name).Order("position, id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func sectionName(t *testing.T, ta *testApp, item models.GroceryItem) string {
+	t.Helper()
+	var sec models.GrocerySection
+	if err := ta.App.DB.First(&sec, "id = ?", item.SectionID).Error; err != nil {
+		t.Fatal(err)
+	}
+	return sec.Name
+}
+
+func qty(item models.GroceryItem) string {
+	if item.Quantity == nil {
+		return "<nil>"
+	}
+	return *item.Quantity
+}
+
+func TestItemizeCreatesNewItem(t *testing.T) {
+	ta := newTestApp(t)
+	seedGrocerySection(t, ta, "Produce", 0)
+	c := ta.Collect(TestSub)
+	resp := itemize(t, ta, []string{"  Shallot "}, nil)
+
+	rows := groceryRows(t, ta, "Shallot")
+	if len(rows) != 1 {
+		t.Fatalf("rows = %v", rows)
+	}
+	if rows[0].Name != "Shallot" || rows[0].Quantity != nil || rows[0].Checked {
+		t.Errorf("row = %+v qty=%s", rows[0], qty(rows[0]))
+	}
+	if got := sectionName(t, ta, rows[0]); got != "Uncategorized" {
+		t.Errorf("section = %q", got)
+	}
+	// Response is the full section list, the same shape grocery.updated "replaced" carries.
+	if n := len(resp.List()); n != 2 {
+		t.Errorf("response sections = %d: %s", n, resp.Body)
+	}
+	events := c.Events()
+	if n := countEventsOfType(events, "grocery.updated"); n != 1 {
+		t.Fatalf("grocery.updated events = %d", n)
+	}
+	for _, e := range events {
+		if e["type"] != "grocery.updated" {
+			continue
+		}
+		p := e["payload"].(map[string]any)
+		if p["action"] != "replaced" || len(p["sections"].([]any)) != 2 {
+			t.Errorf("payload = %v", p)
+		}
+		if _, leaked := p["pushDetail"]; leaked {
+			t.Errorf("pushDetail leaked: %v", p)
+		}
+	}
+}
+
+func TestItemizeIncrementsEmptyQuantity(t *testing.T) {
+	ta := newTestApp(t)
+	sec := seedGrocerySection(t, ta, "Produce", 0)
+	seedGroceryItem(t, ta, sec.ID, "Red pepper", 0, false)
+	itemize(t, ta, []string{"Red pepper"}, nil)
+
+	rows := groceryRows(t, ta, "Red pepper")
+	if len(rows) != 1 || qty(rows[0]) != "2" {
+		t.Fatalf("rows = %d qty = %s", len(rows), qty(rows[0]))
+	}
+}
+
+func TestItemizeIncrementsInteger(t *testing.T) {
+	ta := newTestApp(t)
+	sec := seedGrocerySection(t, ta, "Produce", 0)
+	it := seedGroceryItem(t, ta, sec.ID, "Red Pepper", 0, false)
+	ta.App.DB.Model(it).Update("quantity", "3")
+	itemize(t, ta, []string{"red pepper "}, nil)
+
+	rows := groceryRows(t, ta, "Red pepper")
+	if len(rows) != 1 || qty(rows[0]) != "4" || rows[0].Name != "Red Pepper" {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestItemizeFreeTextQuantityAddsRow(t *testing.T) {
+	ta := newTestApp(t)
+	sec := seedGrocerySection(t, ta, "Meat", 0)
+	it := seedGroceryItem(t, ta, sec.ID, "Ground beef", 0, false)
+	ta.App.DB.Model(it).Update("quantity", "2 lbs")
+	itemize(t, ta, []string{"Ground beef"}, nil)
+
+	rows := groceryRows(t, ta, "Ground beef")
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	var free, fresh int
+	for _, r := range rows {
+		switch qty(r) {
+		case "2 lbs":
+			free++
+		case "<nil>":
+			fresh++
+		}
+	}
+	if free != 1 || fresh != 1 {
+		t.Errorf("quantities = %s / %s", qty(rows[0]), qty(rows[1]))
+	}
+}
+
+func TestItemizeBumpsCountableSiblingOfFreeText(t *testing.T) {
+	ta := newTestApp(t)
+	sec := seedGrocerySection(t, ta, "Meat", 0)
+	it := seedGroceryItem(t, ta, sec.ID, "Ground beef", 0, false)
+	ta.App.DB.Model(it).Update("quantity", "2 lbs")
+	itemize(t, ta, []string{"Ground beef", "Ground beef"}, nil)
+
+	got := map[string]int{}
+	for _, r := range groceryRows(t, ta, "Ground beef") {
+		got[qty(r)]++
+	}
+	if len(got) != 2 || got["2 lbs"] != 1 || got["2"] != 1 {
+		t.Fatalf("quantities = %v", got)
+	}
+}
+
+func TestItemizeIgnoresCheckedMatch(t *testing.T) {
+	ta := newTestApp(t)
+	sec := seedGrocerySection(t, ta, "Produce", 0)
+	seedGroceryItem(t, ta, sec.ID, "Onion", 0, true)
+	itemize(t, ta, []string{"Onion"}, nil)
+
+	rows := groceryRows(t, ta, "Onion")
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	for _, r := range rows {
+		if r.Quantity != nil {
+			t.Errorf("row %+v quantity = %s", r, qty(r))
+		}
+	}
+	var unchecked int64
+	ta.App.DB.Model(&models.GroceryItem{}).Where("name = ? AND checked = ?", "Onion", false).Count(&unchecked)
+	if unchecked != 1 {
+		t.Errorf("unchecked rows = %d", unchecked)
+	}
+}
+
+func TestItemizeSameNameTwiceInOneRequest(t *testing.T) {
+	ta := newTestApp(t)
+	itemize(t, ta, []string{"Lime", "lime"}, nil)
+
+	rows := groceryRows(t, ta, "Lime")
+	if len(rows) != 1 || qty(rows[0]) != "2" {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestItemizeMarksMealLines(t *testing.T) {
+	ta := newTestApp(t)
+	note := seedMealNote(t, ta)
+	ta.App.DB.Create(&models.MealItem{MealNoteID: note.ID, LineIndex: 0, Itemized: false})
+	ta.App.DB.Create(&models.MealItem{MealNoteID: note.ID, LineIndex: 1, Itemized: false})
+	c := ta.Collect(TestSub)
+	itemize(t, ta, []string{"Oats"}, []map[string]any{
+		{"date": "2024-02-15", "line_index": 1},
+		{"date": "2024-02-15", "line_index": 7},
+		{"date": "2024-03-01", "line_index": 0},
+	})
+
+	var items []models.MealItem
+	ta.App.DB.Where("meal_note_id = ?", note.ID).Order("line_index").Find(&items)
+	if len(items) != 2 || items[0].Itemized || !items[1].Itemized {
+		t.Fatalf("items = %+v", items)
+	}
+	var notes int64
+	ta.App.DB.Model(&models.MealNote{}).Count(&notes)
+	if notes != 1 {
+		t.Errorf("meal notes = %d, missing dates must not be created", notes)
+	}
+	var got []map[string]any
+	for _, e := range c.Events() {
+		if e["type"] == "item.updated" {
+			got = append(got, e["payload"].(map[string]any))
+		}
+	}
+	if len(got) != 1 || got[0]["date"] != "2024-02-15" || got[0]["line_index"] != float64(1) || got[0]["itemized"] != true {
+		t.Errorf("item.updated payloads = %v", got)
+	}
+}
+
+func TestItemizeRejectsBadDate(t *testing.T) {
+	ta := newTestApp(t)
+	resp := ta.POST("/api/grocery/itemize", map[string]any{
+		"items": []map[string]any{{"name": "Oats"}},
+		"meals": []map[string]any{{"date": "soon", "line_index": 0}},
+	})
+	if resp.Status != 422 {
+		t.Fatalf("status = %d", resp.Status)
+	}
+	if rows := groceryRows(t, ta, "Oats"); len(rows) != 0 {
+		t.Errorf("rows = %+v", rows)
+	}
+}
+
+func TestItemizeUsesItemDefaultSection(t *testing.T) {
+	ta := newTestApp(t)
+	seedGrocerySection(t, ta, "Produce", 0)
+	store := models.Store{Name: "Market"}
+	if err := ta.App.DB.Create(&store).Error; err != nil {
+		t.Fatal(err)
+	}
+	ta.App.DB.Create(&models.ItemDefault{ItemName: "cilantro", SectionName: strp("produce"), StoreID: &store.ID})
+	itemize(t, ta, []string{"Cilantro"}, nil)
+
+	rows := groceryRows(t, ta, "Cilantro")
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if got := sectionName(t, ta, rows[0]); got != "Produce" {
+		t.Errorf("section = %q", got)
+	}
+	if rows[0].StoreID == nil || *rows[0].StoreID != store.ID {
+		t.Errorf("store = %v", rows[0].StoreID)
+	}
+	var n int64
+	ta.App.DB.Model(&models.GrocerySection{}).Where("name = ?", "Uncategorized").Count(&n)
+	if n != 0 {
+		t.Errorf("Uncategorized created needlessly")
+	}
+}
+
+func TestItemizeSkipsBlankNames(t *testing.T) {
+	ta := newTestApp(t)
+	itemize(t, ta, []string{"", "   "}, nil)
+
+	var n int64
+	ta.App.DB.Model(&models.GroceryItem{}).Count(&n)
+	if n != 0 {
+		t.Errorf("items = %d", n)
+	}
+}
+
+func TestItemizeRejectsCrossOrigin(t *testing.T) {
+	ta := newTestApp(t)
+	req := httptest.NewRequest("POST", "/api/grocery/itemize", strings.NewReader(`{"items":[{"name":"Oats"}]}`))
+	req.Header.Set("Origin", "https://evil.example")
+	req.AddCookie(ta.Cookie)
+	rec := httptest.NewRecorder()
+	ta.h.ServeHTTP(rec, req)
+	if rec.Code != 403 {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if rows := groceryRows(t, ta, "Oats"); len(rows) != 0 {
+		t.Errorf("rows = %+v", rows)
+	}
+}
+
+func TestIngredientsResolvesSlugById(t *testing.T) {
+	ta := newTestApp(t)
+	f := &fakeMealie{ingredients: []string{"1 onion", "2 limes"}}
+	enableMealie(t, ta, f)
+	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "tacos-v2", Name: "Tacos"})
+
+	resp := ta.GET("/api/mealie/recipes/r1/ingredients")
+	if resp.Status != 200 {
+		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
+	}
+	lines, _ := resp.Obj()["lines"].([]any)
+	if f.gotSlug != "tacos-v2" || len(lines) != 2 || lines[1] != "2 limes" {
+		t.Errorf("slug = %q body = %s", f.gotSlug, resp.Body)
+	}
+}
+
+func TestIngredientsEmptyIsList(t *testing.T) {
+	ta := newTestApp(t)
+	enableMealie(t, ta, &fakeMealie{})
+	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "tacos", Name: "Tacos"})
+	if resp := ta.GET("/api/mealie/recipes/r1/ingredients"); string(resp.Body) != `{"lines":[]}`+"\n" {
+		t.Errorf("body = %q", resp.Body)
+	}
+}
+
+func TestIngredientsUnknownId404(t *testing.T) {
+	ta := newTestApp(t)
+	f := &fakeMealie{}
+	enableMealie(t, ta, f)
+	if resp := ta.GET("/api/mealie/recipes/nope/ingredients"); resp.Status != 404 {
+		t.Fatalf("status = %d", resp.Status)
+	}
+	if f.gotSlug != "" {
+		t.Errorf("Mealie called with %q", f.gotSlug)
+	}
+}
+
+func TestIngredientsMealieError502(t *testing.T) {
+	ta := newTestApp(t)
+	enableMealie(t, ta, &fakeMealie{ingErr: errors.New("boom")})
+	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "tacos", Name: "Tacos"})
+	resp := ta.GET("/api/mealie/recipes/r1/ingredients")
+	if resp.Status != 502 || resp.Obj()["detail"] == nil {
+		t.Fatalf("status = %d body = %s", resp.Status, resp.Body)
+	}
+}
+
+func TestIngredientsRoute404WhenOff(t *testing.T) {
+	ta := newTestApp(t)
+	if resp := ta.GET("/api/mealie/recipes/r1/ingredients"); resp.Status != 404 {
+		t.Fatalf("status = %d", resp.Status)
+	}
+}

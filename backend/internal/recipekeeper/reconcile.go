@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"mealplanner/internal/grocery"
 	"mealplanner/internal/models"
 )
 
@@ -135,12 +136,12 @@ func (r *Reconciler) detachLink(link *models.RecipeKeeperLink, ch *Changes) erro
 	if err := r.DB.Delete(link).Error; err != nil {
 		return err
 	}
-	qty := quantityOf(&item) - 1
+	qty := grocery.QuantityOf(&item) - 1
 	if qty <= 0 && linkCount(r.DB, item.Name, item.Checked) == 0 {
 		ch.Deleted = append(ch.Deleted, item.ID)
 		return r.DB.Delete(&item).Error
 	}
-	setQuantity(&item, qty)
+	grocery.SetQuantity(&item, qty)
 	ch.Updated = append(ch.Updated, item.ID)
 	return r.DB.Save(&item).Error
 }
@@ -185,7 +186,7 @@ func (r *Reconciler) attachNew(in ShoppingListItem, ch *Changes) error {
 		row = created
 		ch.Added = append(ch.Added, row.ID)
 	} else {
-		setQuantity(row, quantityOf(row)+1)
+		grocery.SetQuantity(row, grocery.QuantityOf(row)+1)
 		if err := r.DB.Save(row).Error; err != nil {
 			return err
 		}
@@ -237,7 +238,7 @@ func (r *Reconciler) createRow(in ShoppingListItem) (*models.GroceryItem, error)
 		UpdatedAt: r.now(),
 	}
 	// A brand-new row represents exactly one unit.
-	setQuantity(item, 1)
+	grocery.SetQuantity(item, 1)
 
 	var def models.ItemDefault
 	if err := r.DB.First(&def, "LOWER(item_name) = LOWER(?)", in.Name).Error; err == nil {
@@ -251,29 +252,13 @@ func (r *Reconciler) createRow(in ShoppingListItem) (*models.GroceryItem, error)
 
 // placeSection resolves the section for a newly-imported item name.
 func (r *Reconciler) placeSection(name string) (uuid.UUID, error) {
-	var def models.ItemDefault
-	if err := r.DB.First(&def, "LOWER(item_name) = LOWER(?)", name).Error; err == nil &&
-		def.SectionName != nil && *def.SectionName != "" {
-		var sec models.GrocerySection
-		if err := r.DB.First(&sec, "LOWER(name) = LOWER(?)", *def.SectionName).Error; err == nil {
-			return sec.ID, nil
-		}
+	if id, ok := grocery.DefaultSection(r.DB, name); ok {
+		return id, nil
 	}
 	if id, ok := r.sectionFromRKCategory(name); ok {
 		return id, nil
 	}
-	var sec models.GrocerySection
-	if err := r.DB.First(&sec, "LOWER(name) = LOWER(?)", "uncategorized").Error; err == nil {
-		return sec.ID, nil
-	}
-	var maxPos struct{ P int }
-	r.DB.Model(&models.GrocerySection{}).
-		Select("COALESCE(MAX(position), -1) AS p").Scan(&maxPos)
-	sec = models.GrocerySection{ID: models.NewID(), Name: "Uncategorized", Position: maxPos.P + 1, CreatedAt: r.now()}
-	if err := r.DB.Create(&sec).Error; err != nil {
-		return uuid.Nil, err
-	}
-	return sec.ID, nil
+	return grocery.UncategorizedSection(r.DB, r.now())
 }
 
 // stripZ converts a server timestamp to the form the client must echo back.
@@ -559,7 +544,7 @@ func (r *Reconciler) ConsumeUnits(itemID uuid.UUID, n int) (touchedSecondRow boo
 	}
 	links := linksFor(r.DB, item.Name, item.Checked)
 
-	qty := quantityOf(&item)
+	qty := grocery.QuantityOf(&item)
 	if n > qty {
 		n = qty
 	}
@@ -587,13 +572,13 @@ func (r *Reconciler) ConsumeUnits(itemID uuid.UUID, n int) (touchedSecondRow boo
 	sameRow := dest.ID == item.ID
 	if !sameRow {
 		touchedSecondRow = true
-		// A freshly created dest row has zero prior units — quantityOf(dest)
+		// A freshly created dest row has zero prior units — grocery.QuantityOf(dest)
 		// cannot be used as that base because nil/unset Quantity means "1", not
-		// "0" (see setQuantity), so a brand-new row would silently double-count
+		// "0" (see grocery.SetQuantity), so a brand-new row would silently double-count
 		// the very first unit moved onto it.
 		base := 0
 		if !created {
-			base = quantityOf(dest)
+			base = grocery.QuantityOf(dest)
 		}
 		if fromLinks > 0 {
 			for _, link := range links[:fromLinks] {
@@ -601,11 +586,11 @@ func (r *Reconciler) ConsumeUnits(itemID uuid.UUID, n int) (touchedSecondRow boo
 					return false, err
 				}
 			}
-			setQuantity(dest, base+fromLinks)
+			grocery.SetQuantity(dest, base+fromLinks)
 		} else {
 			// Purely local consumption still lands on the checked row, so the UI
 			// shows what was acquired.
-			setQuantity(dest, base+n)
+			grocery.SetQuantity(dest, base+n)
 		}
 		dest.UpdatedAt = r.now()
 		if err := r.DB.Save(dest).Error; err != nil {
@@ -617,14 +602,14 @@ func (r *Reconciler) ConsumeUnits(itemID uuid.UUID, n int) (touchedSecondRow boo
 	if remaining <= 0 {
 		return touchedSecondRow, r.DB.Delete(&item).Error
 	}
-	setQuantity(&item, remaining)
+	grocery.SetQuantity(&item, remaining)
 	item.UpdatedAt = r.now()
 	return touchedSecondRow, r.DB.Save(&item).Error
 }
 
 // checkedRowFor finds or creates the checked sibling of a row. The bool
 // reports whether a new row was created, so callers know its "prior
-// quantity" is really zero rather than the quantityOf default of one.
+// quantity" is really zero rather than the grocery.QuantityOf default of one.
 func (r *Reconciler) checkedRowFor(src models.GroceryItem) (*models.GroceryItem, bool, error) {
 	row, err := findRow(r.DB, src.Name, true)
 	if err != nil {

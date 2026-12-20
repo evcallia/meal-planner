@@ -12,9 +12,12 @@ import (
 )
 
 type fakeMealie struct {
-	recipes []mealie.RecipeSummary
-	err     error
-	calls   int
+	recipes     []mealie.RecipeSummary
+	err         error
+	calls       int
+	ingredients []string
+	ingErr      error
+	gotSlug     string
 }
 
 func (f *fakeMealie) ListRecipes(context.Context) ([]mealie.RecipeSummary, error) {
@@ -22,8 +25,9 @@ func (f *fakeMealie) ListRecipes(context.Context) ([]mealie.RecipeSummary, error
 	return f.recipes, f.err
 }
 
-func (f *fakeMealie) RecipeIngredients(context.Context, string) ([]string, error) {
-	return nil, nil
+func (f *fakeMealie) RecipeIngredients(_ context.Context, slug string) ([]string, error) {
+	f.gotSlug = slug
+	return f.ingredients, f.ingErr
 }
 
 func enableMealie(t *testing.T, ta *testApp, f *fakeMealie) *time.Time {

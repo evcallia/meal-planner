@@ -3,6 +3,7 @@ package recipekeeper
 import (
 	"testing"
 
+	"mealplanner/internal/grocery"
 	"mealplanner/internal/models"
 )
 
@@ -18,7 +19,7 @@ func TestConsumeUnitsSpendsLocalUnitsFirst(t *testing.T) {
 	})
 	// User adds one of their own: quantity 3, two links.
 	item := itemByName(t, db, "Lemon", false)
-	setQuantity(item, 3)
+	grocery.SetQuantity(item, 3)
 	db.Save(item)
 
 	if _, err := r.ConsumeUnits(item.ID, 1); err != nil {
@@ -26,8 +27,8 @@ func TestConsumeUnitsSpendsLocalUnitsFirst(t *testing.T) {
 	}
 
 	item = itemByName(t, db, "Lemon", false)
-	if quantityOf(item) != 2 {
-		t.Errorf("quantity = %d, want 2", quantityOf(item))
+	if grocery.QuantityOf(item) != 2 {
+		t.Errorf("quantity = %d, want 2", grocery.QuantityOf(item))
 	}
 	if n := linkCount(db, item.Name, item.Checked); n != 2 {
 		t.Errorf("links = %d, want 2 — no link should have moved", n)
@@ -59,8 +60,8 @@ func TestConsumeUnitsChecksLinksWhenLocalExhausted(t *testing.T) {
 	if unchecked == nil || checkedRow == nil {
 		t.Fatal("want both an unchecked and a checked Lemon row")
 	}
-	if quantityOf(unchecked) != 1 || quantityOf(checkedRow) != 1 {
-		t.Errorf("quantities = %d / %d, want 1 / 1", quantityOf(unchecked), quantityOf(checkedRow))
+	if grocery.QuantityOf(unchecked) != 1 || grocery.QuantityOf(checkedRow) != 1 {
+		t.Errorf("quantities = %d / %d, want 1 / 1", grocery.QuantityOf(unchecked), grocery.QuantityOf(checkedRow))
 	}
 
 	// The lowest-position link (a-id) is the one that moved.
@@ -100,7 +101,7 @@ func TestConsumeUnitsReportsWhetherASecondRowWasTouched(t *testing.T) {
 	if checkedRow == nil {
 		t.Fatal("want a checked Fig row after the first consume")
 	}
-	setQuantity(checkedRow, 3)
+	grocery.SetQuantity(checkedRow, 3)
 	db.Save(checkedRow)
 	touched, err = r.ConsumeUnits(checkedRow.ID, 1)
 	if err != nil {

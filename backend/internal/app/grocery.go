@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"mealplanner/internal/grocery"
 	"mealplanner/internal/httpx"
 	"mealplanner/internal/models"
 	"mealplanner/internal/push"
@@ -563,7 +564,7 @@ func (a *App) handleUpdateGroceryItem(w http.ResponseWriter, r *http.Request, _ 
 	}
 	oldName := item.Name
 	oldChecked := item.Checked
-	oldQty := recipekeeper.QuantityOf(&item)
+	oldQty := grocery.QuantityOf(&item)
 	// Write only the columns this PATCH actually changes — full-row writes
 	// let concurrent PATCHes of disjoint fields clobber each other, and a
 	// no-op must not bump updated_at (drives checked-item ordering).
@@ -596,7 +597,7 @@ func (a *App) handleUpdateGroceryItem(w http.ResponseWriter, r *http.Request, _ 
 		}
 		if (newQuantity == nil) != (item.Quantity == nil) ||
 			(newQuantity != nil && *newQuantity != *item.Quantity) {
-			newQty := recipekeeper.QuantityOf(&models.GroceryItem{Quantity: newQuantity})
+			newQty := grocery.QuantityOf(&models.GroceryItem{Quantity: newQuantity})
 			// QuantityOf treats anything that isn't a clean positive integer
 			// (nil/empty included) as "1" — so a freeform value like "2 lbs"
 			// or "2.0" would otherwise look like a decrease from any oldQty

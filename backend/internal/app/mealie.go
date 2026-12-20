@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -51,6 +52,30 @@ func (a *App) handleMealieRecipes(w http.ResponseWriter, r *http.Request, _ *ses
 		out = append(out, map[string]string{"id": row.ID, "slug": row.Slug, "name": row.Name})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// handleMealieIngredients proxies a recipe's ingredient lines, resolving the
+// id to its current slug since slugs change when a recipe is renamed.
+func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
+	var row models.MealieRecipe
+	err := a.DB.First(&row, "id = ?", r.PathValue("id")).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		httpx.Detail(w, http.StatusNotFound, "Recipe not found")
+		return
+	} else if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	lines, err := a.Mealie.RecipeIngredients(r.Context(), row.Slug)
+	if err != nil {
+		log.Printf("mealie: ingredients for %s failed: %v", row.Slug, err)
+		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
+		return
+	}
+	if lines == nil {
+		lines = []string{}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"lines": lines})
 }
 
 // handleMealieSync refreshes the name table; a sync within the throttle

@@ -3,7 +3,6 @@ package recipekeeper
 
 import (
 	"log"
-	"strconv"
 	"strings"
 
 	"gorm.io/gorm"
@@ -35,33 +34,6 @@ func collapseKey(name string, checked bool) string {
 // exported so the app package can build the same key when joining
 // RecipeKeeperLink rows against grocery items for serialization.
 func RowKey(name string, checked bool) string { return collapseKey(name, checked) }
-
-// QuantityOf is quantityOf, exported so the app package can detect a
-// quantity decrease using the exact same string-to-int rule ConsumeUnits
-// applies (unparseable or absent Quantity means "1 unit") — a handler that
-// parsed it differently could diff a decrease ConsumeUnits would not see, or
-// vice versa.
-func QuantityOf(item *models.GroceryItem) int { return quantityOf(item) }
-
-func quantityOf(item *models.GroceryItem) int {
-	if item.Quantity == nil || *item.Quantity == "" {
-		return 1
-	}
-	n, err := strconv.Atoi(*item.Quantity)
-	if err != nil || n < 1 {
-		return 1
-	}
-	return n
-}
-
-func setQuantity(item *models.GroceryItem, n int) {
-	if n <= 1 {
-		item.Quantity = nil
-		return
-	}
-	s := strconv.Itoa(n)
-	item.Quantity = &s
-}
 
 // linksFor returns the links belonging to a grocery row, addressed by collapse
 // key rather than id — grocery ids churn on every replace (see the model docs).
