@@ -51,4 +51,13 @@ describe('GroceryListView Add from meals', () => {
     expect(screen.queryByRole('button', { name: 'fake add' })).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Added 3 ingredients');
   });
+
+  it('keeps both add buttons on one line so they share a height', () => {
+    render(<GroceryListView mealie={mealie(true)} />);
+    for (const name of ['Add items', 'Add from meals']) {
+      const cls = screen.getByRole('button', { name }).className.split(/\s+/);
+      expect(cls).toEqual(expect.arrayContaining(['truncate', 'min-w-0', 'py-3', 'text-sm']));
+      expect(cls).not.toContain('flex-1');
+    }
+  });
 });

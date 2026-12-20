@@ -1111,16 +1111,17 @@ export function GroceryListView({
           </div>
         ) : (
           <>
+            {/* One line each (truncate), sized to their labels, so both stay the same height. */}
             <button
               onClick={() => setAddMode('quick')}
-              className="flex-1 py-3 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
+              className="flex-auto min-w-0 truncate px-2 py-3 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
             >
               Add items
             </button>
             {mealie?.enabled && (
               <button
                 onClick={() => setShowItemize(true)}
-                className="flex-1 py-3 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
+                className="flex-auto min-w-0 truncate px-2 py-3 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
               >
                 Add from meals
               </button>
