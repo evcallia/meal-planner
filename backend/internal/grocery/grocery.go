@@ -101,7 +101,7 @@ func PlaceSection(db *gorm.DB, name, category string, now time.Time) (uuid.UUID,
 		def.SectionName != nil && strings.TrimSpace(*def.SectionName) != "" {
 		return EnsureSection(db, strings.TrimSpace(*def.SectionName), now)
 	}
-	if c := strings.TrimSpace(category); c != "" {
+	if c := strings.TrimSpace(category); c != "" && !strings.EqualFold(c, "Uncategorized") {
 		id, created, err := EnsureSection(db, c, now)
 		if err != nil {
 			return uuid.Nil, false, err

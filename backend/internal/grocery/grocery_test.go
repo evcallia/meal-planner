@@ -94,3 +94,15 @@ func TestPlaceSectionLearnsTheCategory(t *testing.T) {
 		t.Error("Uncategorized placement was learned")
 	}
 }
+
+func TestPlaceSectionDoesNotLearnUncategorized(t *testing.T) {
+	g := sectionDB(t)
+	if _, _, err := PlaceSection(g, "Mystery", " UNCATEGORIZED ", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var n int64
+	g.Model(&models.ItemDefault{}).Where("item_name = ?", "mystery").Count(&n)
+	if n != 0 {
+		t.Error("an Uncategorized category was remembered")
+	}
+}
