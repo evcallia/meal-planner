@@ -459,9 +459,9 @@ func TestListRecipesPages(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Query().Get("page") {
 		case "1":
-			w.Write([]byte(`{"page":1,"perPage":200,"total":3,"totalPages":2,"items":[{"id":"a","slug":"tacos","name":"Tacos"},{"id":"b","slug":"soup","name":"Soup"}]}`))
+			w.Write([]byte(`{"page":1,"per_page":200,"total":3,"total_pages":2,"items":[{"id":"a","slug":"tacos","name":"Tacos"},{"id":"b","slug":"soup","name":"Soup"}]}`))
 		case "2":
-			w.Write([]byte(`{"page":2,"perPage":200,"total":3,"totalPages":2,"items":[{"id":"c","slug":"pie","name":"Pie"}]}`))
+			w.Write([]byte(`{"page":2,"per_page":200,"total":3,"total_pages":2,"items":[{"id":"c","slug":"pie","name":"Pie"}]}`))
 		default:
 			w.WriteHeader(400)
 		}

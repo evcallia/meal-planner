@@ -149,7 +149,7 @@ func (c *Client) ListRecipes(ctx context.Context) ([]RecipeSummary, error) {
 				Slug string `json:"slug"`
 				Name string `json:"name"`
 			} `json:"items"`
-			TotalPages int `json:"totalPages"`
+			TotalPages int `json:"total_pages"`
 		}
 		q := fmt.Sprintf("page=%d&perPage=%d&orderBy=name&orderDirection=asc", page, listPageSize)
 		if err := c.doJSON(ctx, http.MethodGet, "/api/recipes", q, nil, &res); err != nil {
@@ -158,7 +158,7 @@ func (c *Client) ListRecipes(ctx context.Context) ([]RecipeSummary, error) {
 		for _, it := range res.Items {
 			out = append(out, RecipeSummary{ID: it.ID, Slug: it.Slug, Name: it.Name})
 		}
-		// A full page keeps paging even when totalPages is missing.
+		// A full page keeps paging even when total_pages is missing.
 		if len(res.Items) == 0 || (page >= res.TotalPages && len(res.Items) < listPageSize) {
 			return out, nil
 		}
