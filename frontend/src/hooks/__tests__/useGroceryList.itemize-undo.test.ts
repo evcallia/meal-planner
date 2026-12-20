@@ -422,6 +422,31 @@ describe('useGroceryList itemize undo/redo', () => {
       expect(hook.current.sections.find(s => s.id === tempSection)?.items).toHaveLength(1);
     });
 
+    it('a refused section delete keeps the section, is not queued, and refetches', async () => {
+      const { result: hook } = await itemizedWithSection();
+      mockAttribution.mockRejectedValue(new Error('offline'));
+      mockDeleteSection.mockRejectedValue(Object.assign(new Error('API error: 400'), { status: 400 }));
+      const fromServer: GrocerySection[] = [before[0], { id: 's2', name: 'Uncategorized', position: 1, items: [
+        { id: 'rk-row', section_id: 's2', name: 'Basil', quantity: null, checked: false, position: 0, global_position: 3, store_id: null, updated_at: ts },
+      ] }];
+      mockGetGroceryList.mockClear();
+      mockGetGroceryList.mockResolvedValue(fromServer);
+
+      await act(async () => { await pushActionCalls[0].undo(); });
+      expect(mockQueueChange).not.toHaveBeenCalledWith('grocery-delete-section', '', { sectionId: 's2' });
+      expect(hook.current.sections.map(s => s.id)).toEqual(['s1', 's2']);
+      await waitFor(() => expect(mockGetGroceryList).toHaveBeenCalled());
+      await waitFor(() => expect(item(hook.current.sections, 'rk-row')).toBeDefined());
+    });
+
+    it('a network failure on the section delete is still queued', async () => {
+      await itemizedWithSection();
+      mockAttribution.mockRejectedValue(new Error('offline'));
+      mockDeleteSection.mockRejectedValue(new TypeError('Failed to fetch'));
+      await act(async () => { await pushActionCalls[0].undo(); });
+      expect(mockQueueChange).toHaveBeenCalledWith('grocery-delete-section', '', { sectionId: 's2' });
+    });
+
     it('undo keeps a created section that has gained other rows', async () => {
       const { result: hook } = await itemizedWithSection();
       mockAttribution.mockRejectedValue(new Error('offline'));

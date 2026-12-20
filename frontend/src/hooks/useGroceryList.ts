@@ -2217,14 +2217,29 @@ export function useGroceryList() {
           // A section made for these rows goes too, unless something else is in it now.
           for (const made of [...sectionsMade].reverse()) {
             const sectionId = resolveId(made.ref.id);
-            const section = sectionsRef.current.find(s => s.id === sectionId);
+            const index = sectionsRef.current.findIndex(s => s.id === sectionId);
+            const section = sectionsRef.current[index];
             if (!section || section.items.length > 0) continue;
             update(prev => prev.filter(s => s.id !== sectionId));
-            await cache(() => saveLocalGrocerySections(sectionsRef.current.map(s => ({ id: s.id, name: s.name, position: s.position }))));
+            const saveSections = () => cache(() => saveLocalGrocerySections(sectionsRef.current.map(s => ({ id: s.id, name: s.name, position: s.position }))));
+            await saveSections();
+            let refused = false;
             await send(
-              async () => deleteGrocerySectionAPI(await resolveIdAsync(sectionId)),
+              async () => {
+                try { await deleteGrocerySectionAPI(await resolveIdAsync(sectionId)); } catch (e) {
+                  // A 4xx (rows reached it from elsewhere) is final: not worth queueing.
+                  const status = (e as { status?: unknown })?.status;
+                  if (typeof status === 'number' && status >= 400 && status < 500) { refused = true; return; }
+                  throw e;
+                }
+              },
               () => queueChange('grocery-delete-section', '', { sectionId }),
             );
+            if (refused) {
+              update(prev => [...prev.slice(0, index), section, ...prev.slice(index)]);
+              await saveSections();
+              deferredLoadRef.current = true;
+            }
           }
           await setQuantities('prev');
           await setFlags(false);

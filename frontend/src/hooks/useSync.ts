@@ -19,7 +19,7 @@ import {
   PendingChange,
   db,
 } from '../db';
-import { AuthError } from '../api/client';
+import { ApiError, AuthError } from '../api/client';
 import {
   updateNotes,
   toggleItemized,
@@ -553,7 +553,10 @@ export function useSync() {
               continue;
             }
           }
-          await deleteGrocerySectionAPI(realSectionId);
+          try { await deleteGrocerySectionAPI(realSectionId); } catch (e) {
+            // A 4xx (the section has rows now) is final; retrying would stall the queue.
+            if (!(e instanceof ApiError && e.status >= 400 && e.status < 500)) throw e;
+          }
         } else if (change.type === 'grocery-move-item') {
           const payload = change.payload as { id: string; toSectionId: string; toPosition: number };
           let realId = payload.id;
