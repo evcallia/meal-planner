@@ -11,6 +11,8 @@ export interface Settings {
   featureGrocery: boolean;
   featureLists: boolean;
   featureTravel: boolean;
+  // Only offered when the server is configured for photo import.
+  featureImport: boolean;
   showItemizedColumn: boolean;
   showMealIdeas: boolean;
   compactView: boolean;
@@ -89,6 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   featureGrocery: true,
   featureLists: true,
   featureTravel: true,
+  featureImport: true,
   showItemizedColumn: true,
   showMealIdeas: true,
   compactView: false,

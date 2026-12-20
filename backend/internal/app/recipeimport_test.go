@@ -272,6 +272,20 @@ func TestRoutesAbsentWhenDisabled(t *testing.T) {
 	}
 }
 
+func TestRecipeImportStatus(t *testing.T) {
+	ta := newTestApp(t)
+	if resp := ta.GET("/api/recipe-imports/status"); resp.Status != 200 || !strings.Contains(string(resp.Body), `"enabled":false`) {
+		t.Errorf("disabled: status = %d body = %s", resp.Status, resp.Body)
+	}
+	enableRecipeImport(t, ta)
+	if resp := ta.GET("/api/recipe-imports/status"); resp.Status != 200 || !strings.Contains(string(resp.Body), `"enabled":true`) {
+		t.Errorf("enabled: status = %d body = %s", resp.Status, resp.Body)
+	}
+	if resp := ta.Anon("GET", "/api/recipe-imports/status", nil); resp.Status != 401 {
+		t.Errorf("anon: status = %d", resp.Status)
+	}
+}
+
 func uploadWith(t *testing.T, ta *testApp, hdr map[string]string, cookie *http.Cookie) *result {
 	t.Helper()
 	var body bytes.Buffer

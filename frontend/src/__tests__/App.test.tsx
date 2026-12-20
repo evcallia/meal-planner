@@ -106,6 +106,7 @@ vi.mock('../api/client', () => ({
   getHiddenCalendarEvents: vi.fn(() => Promise.resolve([])),
   getItemDefaults: vi.fn(() => Promise.resolve([])),
   refreshCalendarCache: vi.fn(() => Promise.resolve({ message: '' })),
+  getRecipeImportStatus: vi.fn(() => Promise.resolve({ enabled: false })),
 }));
 
 vi.mock('../db', () => ({
@@ -156,7 +157,7 @@ import { useDarkMode } from '../hooks/useDarkMode';
 import { useSettings } from '../hooks/useSettings';
 import { getCurrentUser, logout, refreshCalendarCache } from '../api/client';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import { getDays, updateNotes, getGroceryList } from '../api/client';
+import { getDays, updateNotes, getGroceryList, getRecipeImportStatus } from '../api/client';
 import { __resetCalendarFeedRefreshForTests } from '../App';
 import { queueChange, getLocalNote, saveLocalNote, saveLocalGroceryItems } from '../db';
 import { __setMockRegistration, __resetMockRegistration } from '../test/pwa-register-react';
@@ -607,6 +608,7 @@ describe('Features setting', () => {
   it('renders the tabs in order: Meals, Pantry, Grocery, Lists, Tasks, Import', async () => {
     const mockUser = { sub: 'u1', name: 'Test User', email: 'test@example.com' };
     vi.mocked(getCurrentUser).mockResolvedValue(mockUser);
+    vi.mocked(getRecipeImportStatus).mockResolvedValueOnce({ enabled: true });
     vi.mocked(useSettings).mockReturnValue({
       settings: {
         showItemizedColumn: true, showMealIdeas: true, compactView: false, textScaleStandard: 1, textScaleCompact: 1,
@@ -618,6 +620,7 @@ describe('Features setting', () => {
     await waitFor(() => {
       expect(screen.getByTestId('calendar-view')).toBeInTheDocument();
     });
+    await screen.findByRole('button', { name: 'Import recipe' });
     const labels = Array.from(screen.getByRole('navigation').querySelectorAll('button span'))
       .map(el => el.textContent);
     expect(labels).toEqual(['Meals', 'Pantry', 'Grocery', 'Lists', 'Tasks', 'Import']);
@@ -779,17 +782,18 @@ describe('grocery off-tab cache warmer', () => {
 
 describe('Recipe import page', () => {
   const user = { sub: 'u1', name: 'Test User', email: 'test@example.com' };
+  const baseSettings = { showItemizedColumn: true, showMealIdeas: true, compactView: false, textScaleStandard: 1, textScaleCompact: 1 };
 
   beforeEach(() => {
     vi.mocked(getCurrentUser).mockResolvedValue(user);
-    vi.mocked(useSettings).mockReturnValue({
-      settings: { showItemizedColumn: true, showMealIdeas: true, compactView: false, textScaleStandard: 1, textScaleCompact: 1 },
-      updateSettings: vi.fn(),
-    } as any);
+    vi.mocked(getRecipeImportStatus).mockResolvedValue({ enabled: true });
+    vi.mocked(useSettings).mockReturnValue({ settings: baseSettings, updateSettings: vi.fn() } as any);
   });
 
   afterEach(() => {
     window.history.replaceState({}, '', '/');
+    sessionStorage.clear();
+    vi.mocked(getRecipeImportStatus).mockImplementation(() => Promise.resolve({ enabled: false }));
   });
 
   it('opens from the "Import recipe" nav entry', async () => {
@@ -803,5 +807,51 @@ describe('Recipe import page', () => {
     render(<App />);
     expect(await screen.findByTestId('recipe-import-view')).toBeInTheDocument();
     expect(window.location.search).not.toContain('view');
+  });
+
+  it('keeps a saved Import tab while availability is still loading', async () => {
+    let resolve!: (v: { enabled: boolean }) => void;
+    vi.mocked(getRecipeImportStatus).mockReturnValue(new Promise(r => { resolve = r; }));
+    sessionStorage.setItem('meal-planner-tab', 'recipe-import');
+    render(<App />);
+    await waitFor(() => expect(getRecipeImportStatus).toHaveBeenCalled());
+    expect(screen.queryByTestId('calendar-view')).not.toBeInTheDocument();
+    await act(async () => { resolve({ enabled: true }); });
+    expect(await screen.findByTestId('recipe-import-view')).toBeInTheDocument();
+  });
+
+  it('hides the tab when the Import feature is switched off', async () => {
+    vi.mocked(useSettings).mockReturnValue({ settings: { ...baseSettings, featureImport: false }, updateSettings: vi.fn() } as any);
+    render(<App />);
+    await screen.findByTestId('calendar-view');
+    await waitFor(() => expect(getRecipeImportStatus).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Import recipe' })).not.toBeInTheDocument();
+  });
+
+  describe('when the server is not configured for it', () => {
+    beforeEach(() => {
+      vi.mocked(getRecipeImportStatus).mockResolvedValue({ enabled: false });
+    });
+
+    it('shows no Import tab', async () => {
+      render(<App />);
+      await screen.findByTestId('calendar-view');
+      await waitFor(() => expect(getRecipeImportStatus).toHaveBeenCalled());
+      expect(screen.queryByRole('button', { name: 'Import recipe' })).not.toBeInTheDocument();
+    });
+
+    it('sends /?view=recipe-import to the first tab', async () => {
+      window.history.replaceState({}, '', '/?view=recipe-import');
+      render(<App />);
+      expect(await screen.findByTestId('calendar-view')).toBeInTheDocument();
+      expect(screen.queryByTestId('recipe-import-view')).not.toBeInTheDocument();
+    });
+
+    it('sends a saved Import tab to the first tab', async () => {
+      sessionStorage.setItem('meal-planner-tab', 'recipe-import');
+      render(<App />);
+      expect(await screen.findByTestId('calendar-view')).toBeInTheDocument();
+      expect(screen.queryByTestId('recipe-import-view')).not.toBeInTheDocument();
+    });
   });
 });

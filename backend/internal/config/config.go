@@ -87,7 +87,7 @@ type Settings struct {
 	// needs no auth of its own (see cmd/server). Empty disables it entirely.
 	MetricsPort string
 
-	// Photo recipe import. RecipeImportDir empty disables the feature.
+	// Photo recipe import; off unless RecipeImportConfigured.
 	// MealiePublicURL is the browser-facing base for recipe links; defaults to MealieURL.
 	MealieURL       string
 	MealieToken     string
@@ -270,4 +270,10 @@ func (s *Settings) ValidateSecurity() error {
 		return fmt.Errorf("POSTGRES_PASSWORD must be set to a secure value for non-local deployments.")
 	}
 	return nil
+}
+
+// RecipeImportConfigured reports whether photo recipe import has everything it
+// needs: an import directory and Mealie credentials.
+func (s *Settings) RecipeImportConfigured() bool {
+	return s.RecipeImportDir != "" && s.MealieURL != "" && s.MealieToken != ""
 }

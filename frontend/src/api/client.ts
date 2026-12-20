@@ -946,6 +946,10 @@ export async function uploadRecipeImport(images: Blob[], book: string): Promise<
   return fetchAPI<{ id: string }>('/recipe-imports', { method: 'POST', body: form }, RECIPE_IMPORT_UPLOAD_TIMEOUT);
 }
 
+export async function getRecipeImportStatus(): Promise<{ enabled: boolean }> {
+  return fetchAPI<{ enabled: boolean }>('/recipe-imports/status');
+}
+
 export async function listRecipeImports(): Promise<RecipeImportJob[]> {
   return fetchAPI<RecipeImportJob[]>('/recipe-imports');
 }

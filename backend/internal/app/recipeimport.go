@@ -158,6 +158,11 @@ func (a *App) endImport(sub string) {
 	}
 }
 
+// handleRecipeImportStatus tells the UI whether to offer the Import tab.
+func (a *App) handleRecipeImportStatus(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
+	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"enabled": a.RecipeImports != nil})
+}
+
 func (a *App) handleRecipeImportUpload(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
 	ok, err := a.beginImport(user.Sub)
 	if err != nil {

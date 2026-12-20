@@ -21,6 +21,7 @@ import { useKeyboardOpen } from './hooks/useKeyboardOpen';
 import { useVisualViewportPin } from './hooks/useVisualViewportPin';
 import { useActivity } from './hooks/useActivity';
 import { useRecipeKeeperStatus } from './hooks/useRecipeKeeperStatus';
+import { useRecipeImportAvailable } from './hooks/useRecipeImportAvailable';
 import { ensurePushSubscription } from './utils/push';
 import { claimStaleUpdate } from './utils/appUpdate';
 import { getCurrentUser, logout, getDays, getEvents, updateNotes, getGroceryList, getItemDefaults, getStores as getStoresAPI, getPantryList, getMealIdeas, getHiddenCalendarEvents, refreshCalendarCache, getTrackerLists, getPackingLists } from './api/client';
@@ -42,17 +43,17 @@ import { UndoProvider, useUndo } from './contexts/UndoContext';
 // shown as **Lists**.
 type Page = 'meals' | 'pantry' | 'grocery' | 'lists' | 'travel' | 'recipe-import';
 
-// Order here drives the Settings → Features list and the first-enabled-tab
-// fallback; it matches the bottom nav: Meals, Pantry, Grocery, Lists, Tasks.
-// 'recipe-import' has no Features toggle: it is always reachable from the nav.
-type FeaturePage = Exclude<Page, 'recipe-import'>;
-const ALL_PAGES: FeaturePage[] = ['meals', 'pantry', 'grocery', 'travel', 'lists'];
-const PAGE_FEATURE_KEYS: Record<FeaturePage, 'featureMeals' | 'featurePantry' | 'featureGrocery' | 'featureLists' | 'featureTravel'> = {
+// Order here drives the first-enabled-tab fallback; it matches the bottom nav:
+// Meals, Pantry, Grocery, Lists, Tasks, Import. 'recipe-import' only exists
+// when the server is configured for it (useRecipeImportAvailable).
+const ALL_PAGES: Page[] = ['meals', 'pantry', 'grocery', 'travel', 'lists', 'recipe-import'];
+const PAGE_FEATURE_KEYS: Record<Page, 'featureMeals' | 'featurePantry' | 'featureGrocery' | 'featureLists' | 'featureTravel' | 'featureImport'> = {
   meals: 'featureMeals',
   pantry: 'featurePantry',
   grocery: 'featureGrocery',
   lists: 'featureLists',
   travel: 'featureTravel',
+  'recipe-import': 'featureImport',
 };
 
 // Map tracker objects to their IndexedDB shape (keeps recent_logs so offline
@@ -303,6 +304,7 @@ function BottomNav({ currentPage, onChange, groceryCount, hidden, pages }: { cur
             <span className="text-xs mt-0.5 font-medium">Tasks</span>
           </button>
         )}
+        {pages.includes('recipe-import') && (
         <button
           onClick={() => onChange('recipe-import')}
           aria-label="Import recipe"
@@ -319,6 +321,7 @@ function BottomNav({ currentPage, onChange, groceryCount, hidden, pages }: { cur
           </svg>
           <span className="text-xs mt-0.5 font-medium">Import</span>
         </button>
+        )}
       </div>
     </nav>
   );
@@ -707,16 +710,20 @@ function AppContent() {
   // Which tabs exist (Features setting). Missing keys count as enabled, and
   // an all-off state (bad synced data) falls back to everything — the UI
   // guarantees at least one, but settings arrive from other devices too.
-  const enabledPages = ALL_PAGES.filter(p => settings[PAGE_FEATURE_KEYS[p]] !== false);
-  const visiblePages = enabledPages.length > 0 ? enabledPages : ALL_PAGES;
+  const recipeImportAvailable = useRecipeImportAvailable(!!user);
+  const availablePages = ALL_PAGES.filter(p => p !== 'recipe-import' || recipeImportAvailable === true);
+  const enabledPages = availablePages.filter(p => settings[PAGE_FEATURE_KEYS[p]] !== false);
+  const visiblePages = enabledPages.length > 0 ? enabledPages : availablePages;
 
   // If the current tab's feature was just disabled (possibly from another
-  // device via settings sync), land on the first enabled tab.
+  // device via settings sync), land on the first enabled tab. A saved Import
+  // tab waits for the availability answer instead of being dropped.
+  const awaitingImport = currentPage === 'recipe-import' && recipeImportAvailable === null;
   useEffect(() => {
-    if (currentPage !== 'recipe-import' && !visiblePages.includes(currentPage)) {
+    if (!awaitingImport && !visiblePages.includes(currentPage)) {
       handlePageChange(visiblePages[0]);
     }
-  }, [visiblePages, currentPage, handlePageChange]);
+  }, [visiblePages, currentPage, handlePageChange, awaitingImport]);
   const activity = useActivity(!!user, user?.sub, settings);
   const recipeKeeper = useRecipeKeeperStatus(!!user);
   // Contributes +1 to the bell badge alongside unseen activity/update-
@@ -1726,7 +1733,7 @@ function AppContent() {
         </UndoProvider>
       )}
 
-      {currentPage === 'recipe-import' && (
+      {currentPage === 'recipe-import' && recipeImportAvailable === true && (
         <UndoProvider id="recipe-import">
           <PageHeader title="Import recipe" user={user} onShowSettings={() => setShowSettings(true)} status={status} pendingCount={pendingCount} updateAvailable={updateAvailable} unseenActivity={showActivity ? 0 : activity.unseenCount + (recipeKeeperErrorActive ? 1 : 0)} onShowActivity={() => { activity.load(); setShowActivity(true); }} />
           <main className="flex-1 max-w-lg mx-auto w-full px-4 pb-28">
@@ -1766,6 +1773,7 @@ function AppContent() {
           recipeKeeperStatus={recipeKeeper.status}
           onRecipeKeeperStatusChange={recipeKeeper.applyStatus}
           onRefreshRecipeKeeperStatus={recipeKeeper.refresh}
+          recipeImportAvailable={recipeImportAvailable === true}
         />
       )}
 

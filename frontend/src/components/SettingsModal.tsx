@@ -48,6 +48,9 @@ interface SettingsModalProps {
   recipeKeeperStatus?: RecipeKeeperStatus | null;
   onRecipeKeeperStatusChange?: (status: RecipeKeeperStatus) => void;
   onRefreshRecipeKeeperStatus?: () => void;
+  // Server is configured for photo import; gates the Import tab toggle and
+  // its notification toggle.
+  recipeImportAvailable?: boolean;
 }
 
 interface EnrichedPendingChange extends PendingChange {
@@ -555,7 +558,7 @@ function RecipeKeeperSettings({ status, onStatusChange, onRefresh }: {
   );
 }
 
-export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDarkMode, accountName, onLogout, pendingCount, onClearPendingChanges, onFetchPendingChanges, onGetSyncErrors, onSkipPendingChange, recipeKeeperStatus, onRecipeKeeperStatusChange, onRefreshRecipeKeeperStatus }: SettingsModalProps) {
+export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDarkMode, accountName, onLogout, pendingCount, onClearPendingChanges, onFetchPendingChanges, onGetSyncErrors, onSkipPendingChange, recipeKeeperStatus, onRecipeKeeperStatusChange, onRefreshRecipeKeeperStatus, recipeImportAvailable = false }: SettingsModalProps) {
   const [cacheStatus, setCacheStatus] = useState<CalendarCacheStatus | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
@@ -863,28 +866,32 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
               on; with a single tab enabled the bottom bar is hidden. Data for
               hidden tabs keeps syncing in the background.
             </p>
-            {([
-              { key: 'featureMeals', label: 'Meals', description: 'Weekly meal planning calendar' },
-              { key: 'featurePantry', label: 'Pantry', description: 'Pantry inventory' },
-              { key: 'featureGrocery', label: 'Grocery', description: 'Shared grocery list' },
-              { key: 'featureTravel', label: 'Lists', description: 'Shareable checklists with tags' },
-              { key: 'featureLists', label: 'Tasks', description: 'Recency-tracked task groups' },
-            ] as const).map(({ key, label, description }) => {
-              const enabledCount = [settings.featureMeals, settings.featurePantry, settings.featureGrocery, settings.featureLists, settings.featureTravel]
-                .filter(v => v !== false).length;
-              const isOn = settings[key] !== false;
-              const isLastOn = isOn && enabledCount <= 1;
-              return (
-                <NotifyToggle
-                  key={key}
-                  label={label}
-                  description={isLastOn ? 'At least one tab must stay enabled' : description}
-                  checked={isOn}
-                  disabled={isLastOn}
-                  onChange={() => onUpdate({ [key]: !isOn })}
-                />
-              );
-            })}
+            {(() => {
+              type FeatureKey = 'featureMeals' | 'featurePantry' | 'featureGrocery' | 'featureTravel' | 'featureLists' | 'featureImport';
+              const features: { key: FeatureKey; label: string; description: string }[] = [
+                { key: 'featureMeals', label: 'Meals', description: 'Weekly meal planning calendar' },
+                { key: 'featurePantry', label: 'Pantry', description: 'Pantry inventory' },
+                { key: 'featureGrocery', label: 'Grocery', description: 'Shared grocery list' },
+                { key: 'featureTravel', label: 'Lists', description: 'Shareable checklists with tags' },
+                { key: 'featureLists', label: 'Tasks', description: 'Recency-tracked task groups' },
+                ...(recipeImportAvailable ? [{ key: 'featureImport' as const, label: 'Import', description: 'Import recipes from photos into Mealie' }] : []),
+              ];
+              return features.map(({ key, label, description }) => {
+                const enabledCount = features.filter(f => settings[f.key] !== false).length;
+                const isOn = settings[key] !== false;
+                const isLastOn = isOn && enabledCount <= 1;
+                return (
+                  <NotifyToggle
+                    key={key}
+                    label={label}
+                    description={isLastOn ? 'At least one tab must stay enabled' : description}
+                    checked={isOn}
+                    disabled={isLastOn}
+                    onChange={() => onUpdate({ [key]: !isOn })}
+                  />
+                );
+              });
+            })()}
           </div>
           </SettingsSection>
           <SettingsSection title="Appearance">
@@ -1296,12 +1303,14 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
                   checked={settings.notifyTravelEdits}
                   onChange={() => onUpdate({ notifyTravelEdits: !settings.notifyTravelEdits })}
                 />
-                <NotifyToggle
-                  label="Recipe imports"
-                  description="When a recipe import finishes or fails"
-                  checked={settings.notifyRecipeImport !== false}
-                  onChange={() => onUpdate({ notifyRecipeImport: settings.notifyRecipeImport === false })}
-                />
+                {recipeImportAvailable && (
+                  <NotifyToggle
+                    label="Recipe imports"
+                    description="When a recipe import finishes or fails"
+                    checked={settings.notifyRecipeImport !== false}
+                    onChange={() => onUpdate({ notifyRecipeImport: settings.notifyRecipeImport === false })}
+                  />
+                )}
                 <NotifyToggle
                   label="Task edits"
                   description="When someone updates a task group shared with you (mute individual groups from their menus)"

@@ -34,8 +34,8 @@ type App struct {
 	// RecipeKeeper is nil when the integration isn't configured (no env
 	// credentials) — handlers must treat nil as "disabled", not panic.
 	RecipeKeeper *recipekeeper.Service
-	// RecipeImports is nil when photo import is disabled; its routes are then
-	// left unregistered (404).
+	// RecipeImports is nil when photo import is disabled; its routes other
+	// than /status are then left unregistered (404).
 	RecipeImports   *recipeimport.Store
 	MealiePublicURL string
 	// FreeBytes reports free space for a path; tests replace it.
@@ -232,6 +232,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/recipe-keeper/list", auth(a.handleRecipeKeeperSelectList))
 	mux.HandleFunc("PUT /api/recipe-keeper/paused", auth(a.handleRecipeKeeperSetPaused))
 
+	mux.HandleFunc("GET /api/recipe-imports/status", auth(a.handleRecipeImportStatus))
 	if a.RecipeImports != nil {
 		mux.HandleFunc("POST /api/recipe-imports", auth(sameOrigin(a.handleRecipeImportUpload)))
 		mux.HandleFunc("GET /api/recipe-imports", auth(a.handleRecipeImportList))

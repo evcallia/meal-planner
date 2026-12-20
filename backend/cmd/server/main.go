@@ -203,20 +203,19 @@ func main() {
 		}
 	}
 
-	// Photo recipe import: files finished jobs into Mealie. Off unless
-	// RECIPE_IMPORT_DIR is set; needs Mealie credentials too.
+	// Photo recipe import: files finished jobs into Mealie.
 	var cancelRecipeImport context.CancelFunc
-	if settings.RecipeImportDir != "" {
+	if !settings.RecipeImportConfigured() {
+		if settings.RecipeImportDir != "" || settings.MealieURL != "" || settings.MealieToken != "" {
+			log.Printf("recipe import: needs RECIPE_IMPORT_DIR, MEALIE_URL and MEALIE_API_TOKEN; feature disabled")
+		}
+	} else {
 		riStore := recipeimport.Store{Root: settings.RecipeImportDir}
 		if err := riStore.Init(); err != nil {
 			log.Printf("recipe import: cannot prepare %s: %v; feature disabled", settings.RecipeImportDir, err)
 		} else {
 			application.RecipeImports = &riStore
 			application.MealiePublicURL = settings.MealiePublicURL
-		}
-		if application.RecipeImports != nil && (settings.MealieURL == "" || settings.MealieToken == "") {
-			log.Printf("recipe import: RECIPE_IMPORT_DIR set but MEALIE_URL/MEALIE_API_TOKEN missing; processor not started")
-		} else if application.RecipeImports != nil {
 			riProc := &processor.Processor{
 				Store:          recipeimport.Store{Root: settings.RecipeImportDir},
 				Mealie:         mealie.New(settings.MealieURL, settings.MealieToken, nil),

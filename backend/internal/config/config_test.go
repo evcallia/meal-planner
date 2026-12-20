@@ -325,3 +325,21 @@ func TestRecipeImportSettings(t *testing.T) {
 		t.Fatalf("env not read: %+v", s)
 	}
 }
+
+func TestRecipeImportConfiguredNeedsAllThree(t *testing.T) {
+	full := Settings{RecipeImportDir: "/imports", MealieURL: "http://mealie:9000", MealieToken: "tok"}
+	if !full.RecipeImportConfigured() {
+		t.Fatal("all three set: want configured")
+	}
+	for name, mutate := range map[string]func(*Settings){
+		"no dir":   func(s *Settings) { s.RecipeImportDir = "" },
+		"no url":   func(s *Settings) { s.MealieURL = "" },
+		"no token": func(s *Settings) { s.MealieToken = "" },
+	} {
+		s := full
+		mutate(&s)
+		if s.RecipeImportConfigured() {
+			t.Errorf("%s: want not configured", name)
+		}
+	}
+}
