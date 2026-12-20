@@ -33,6 +33,7 @@ vi.mock('../../api/client', async (importOriginal) => {
     ...actual,
     updateNotes: vi.fn(),
     toggleItemized: vi.fn(),
+    setItemizeAttribution: vi.fn(),
     addPantryItem: vi.fn(),
     updatePantryItem: vi.fn(),
     deletePantryItem: vi.fn(),
@@ -191,6 +192,22 @@ describe('useSync', () => {
     await waitFor(() => {
       expect(mockToggleItemized).toHaveBeenCalledWith('2024-01-01', 0, true);
       expect(mockRemovePendingChange).toHaveBeenCalledWith(2);
+    });
+  });
+
+  it('should sync itemize attribution changes when online', async () => {
+    mockUseOnlineStatus.mockReturnValue(true);
+    mockGetPendingChanges.mockResolvedValue([
+      { id: 9, type: 'grocery-itemize-attribution' as const, date: '', payload: { batch: 'b1', undone: true }, createdAt: Date.now() },
+    ]);
+    const { setItemizeAttribution } = await import('../../api/client');
+    vi.mocked(setItemizeAttribution).mockResolvedValue({ sections: [] });
+
+    renderHook(() => useSync());
+
+    await waitFor(() => {
+      expect(setItemizeAttribution).toHaveBeenCalledWith('b1', true);
+      expect(mockRemovePendingChange).toHaveBeenCalledWith(9);
     });
   });
 

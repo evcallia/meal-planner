@@ -85,6 +85,7 @@ const typeLabels: Record<ChangeType, string> = {
   'grocery-add': 'Add to grocery list',
   'grocery-delete': 'Delete from grocery list',
   'grocery-edit': 'Edit grocery item',
+  'grocery-itemize-attribution': 'Grocery recipe titles',
   'grocery-clear': 'Clear grocery items',
   'grocery-reorder-sections': 'Reorder grocery sections',
   'grocery-reorder-items': 'Reorder grocery items',
@@ -236,6 +237,9 @@ async function enrichPendingChanges(changes: PendingChange[]): Promise<EnrichedP
         detail = gName + (edits.length ? ` — ${edits.join(', ')}` : '');
         break;
       }
+      case 'grocery-itemize-attribution':
+        detail = payload?.undone ? 'hide after undo' : 'show after redo';
+        break;
       case 'grocery-replace': {
         const gSections = payload?.sections as { name: string; items: unknown[] }[] | undefined;
         if (gSections) {

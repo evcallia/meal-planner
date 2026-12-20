@@ -21,6 +21,7 @@ vi.mock('../../api/client', () => ({
   deleteItemDefault: vi.fn(() => Promise.resolve()),
   putItemDefault: vi.fn(() => Promise.resolve()),
   toggleItemized: vi.fn(() => Promise.resolve({})),
+  setItemizeAttribution: vi.fn(),
 }));
 
 vi.mock('../../db', () => ({
@@ -61,6 +62,7 @@ import {
   deleteGroceryItem as deleteGroceryItemAPI,
   editGroceryItem as editGroceryItemAPI,
   toggleItemized as toggleItemizedAPI,
+  setItemizeAttribution as setItemizeAttributionAPI,
 } from '../../api/client';
 import { queueChange } from '../../db';
 import { useOnlineStatus } from '../useOnlineStatus';
@@ -70,6 +72,7 @@ const mockAddAPI = vi.mocked(addGroceryItemAPI);
 const mockDeleteAPI = vi.mocked(deleteGroceryItemAPI);
 const mockEditAPI = vi.mocked(editGroceryItemAPI);
 const mockToggleItemized = vi.mocked(toggleItemizedAPI);
+const mockAttribution = vi.mocked(setItemizeAttributionAPI);
 const mockQueueChange = vi.mocked(queueChange);
 const mockUseOnlineStatus = vi.mocked(useOnlineStatus);
 
@@ -111,7 +114,10 @@ const result: ItemizeResult = {
     { date: '2026-12-21', line_index: 0, was_itemized: false },
     { date: '2026-12-22', line_index: 2, was_itemized: true },
   ],
+  batch: 'batch-1',
 };
+
+const tacos = { id: 'mealie:a1', title: 'Tacos', count: 1 };
 
 function item(sections: GrocerySection[], id: string) {
   return sections.flatMap(s => s.items).find(i => i.id === id);
@@ -133,6 +139,7 @@ describe('useGroceryList itemize undo/redo', () => {
     mockGetGroceryList.mockResolvedValue(before);
     mockDeleteAPI.mockResolvedValue({ status: 'ok' });
     mockEditAPI.mockResolvedValue(undefined);
+    mockAttribution.mockResolvedValue({ sections: before });
     window.addEventListener('meal-planner-realtime', listener);
   });
 
@@ -185,6 +192,10 @@ describe('useGroceryList itemize undo/redo', () => {
     vi.clearAllMocks();
     mealEvents = [];
     mockAddAPI.mockResolvedValue({ ...result.sections[1].items[0], id: 'shallot-2' });
+    // The server answers with the re-applied list.
+    mockAttribution.mockResolvedValue({
+      sections: [result.sections[0], { ...result.sections[1], items: [{ ...result.sections[1].items[0], id: 'shallot-2' }] }],
+    });
 
     await act(async () => { await pushActionCalls[0].redo(); });
 
@@ -199,6 +210,7 @@ describe('useGroceryList itemize undo/redo', () => {
     expect(mealEvents).toEqual([{ date: '2026-12-21', line_index: 0, itemized: true }]);
 
     vi.clearAllMocks();
+    mockAttribution.mockResolvedValue({ sections: before });
     await act(async () => { await pushActionCalls[0].undo(); });
     expect(mockDeleteAPI).toHaveBeenCalledWith('shallot-2');
     expect(item(hook.current.sections, 'shallot-2')).toBeUndefined();
@@ -235,5 +247,37 @@ describe('useGroceryList itemize undo/redo', () => {
     mockQueueChange.mockClear();
     await act(async () => { await pushActionCalls[0].undo(); });
     expect(mockQueueChange).toHaveBeenCalledWith('grocery-delete', '', { id: tempId });
+  });
+
+  it('undo hides the batch attribution last and applies the server list; redo restores it', async () => {
+    const { result: hook } = await itemized();
+    const order: string[] = [];
+    mockDeleteAPI.mockImplementation(async () => { order.push('delete'); return { status: 'ok' }; });
+    mockAttribution.mockImplementation(async () => { order.push('attribution'); return { sections: before }; });
+
+    await act(async () => { await pushActionCalls[0].undo(); });
+    expect(mockAttribution).toHaveBeenCalledWith('batch-1', true);
+    expect(order.at(-1)).toBe('attribution');
+    expect(item(hook.current.sections, 'pepper')?.recipes ?? []).toEqual([]);
+
+    const attributed = result.sections.map(s => ({ ...s, items: s.items.map(i => ({ ...i, recipes: [tacos] })) }));
+    mockAddAPI.mockResolvedValue({ ...result.sections[1].items[0], id: 'shallot-2' });
+    mockAttribution.mockResolvedValue({ sections: attributed });
+    await act(async () => { await pushActionCalls[0].redo(); });
+    expect(mockAttribution).toHaveBeenLastCalledWith('batch-1', false);
+    expect(item(hook.current.sections, 'pepper')?.recipes).toEqual([tacos]);
+  });
+
+  it('offline, the attribution change is queued', async () => {
+    const { rerender } = await itemized();
+    mockUseOnlineStatus.mockReturnValue(false);
+    rerender();
+
+    await act(async () => { await pushActionCalls[0].undo(); });
+    expect(mockAttribution).not.toHaveBeenCalled();
+    expect(mockQueueChange).toHaveBeenCalledWith('grocery-itemize-attribution', '', { batch: 'batch-1', undone: true });
+
+    await act(async () => { await pushActionCalls[0].redo(); });
+    expect(mockQueueChange).toHaveBeenCalledWith('grocery-itemize-attribution', '', { batch: 'batch-1', undone: false });
   });
 });

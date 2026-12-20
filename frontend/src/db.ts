@@ -32,6 +32,7 @@ export type ChangeType =
   | 'grocery-add'
   | 'grocery-delete'
   | 'grocery-edit'
+  | 'grocery-itemize-attribution'
   | 'grocery-clear'
   | 'grocery-reorder-sections'
   | 'grocery-reorder-items'

@@ -76,7 +76,10 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
     const s = states[sel.key];
     return s?.status === 'loaded' ? [{ sel, lines: s.lines }] : [];
   });
-  const items = loaded.flatMap(({ lines }) => lines.filter(isSent).map(l => ({ name: l.text.trim() })));
+  // Each line is attributed to the recipe it was reviewed under, edited or not.
+  const items = loaded.flatMap(({ sel, lines }) => lines.filter(isSent).map(l => ({
+    name: l.text.trim(), recipe_id: sel.recipeId, recipe_name: sel.name,
+  })));
   const meals = loaded.flatMap(({ sel }) => (sel.meal ? [sel.meal] : []));
   const count = items.length;
 

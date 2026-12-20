@@ -18,6 +18,7 @@ import {
   deleteItemDefault as deleteItemDefaultAPI,
   putItemDefault as putItemDefaultAPI,
   toggleItemized as toggleItemizedAPI,
+  setItemizeAttribution as setItemizeAttributionAPI,
   type ItemizeResult,
 } from '../api/client';
 import {
@@ -2149,6 +2150,21 @@ export function useGroceryList() {
       }
     };
 
+    // Runs last: the server answers with the whole list, which then replaces the local one.
+    const setAttribution = async (undone: boolean) => {
+      if (!result.batch) return;
+      if (isOnlineRef.current) {
+        try {
+          const { sections: fresh } = await setItemizeAttributionAPI(result.batch, undone);
+          optimisticVersionRef.current++;
+          setSections(fresh);
+          sectionsRef.current = fresh;
+          return;
+        } catch { /* queued below */ }
+      }
+      await queueChange('grocery-itemize-attribution', '', { batch: result.batch, undone });
+    };
+
     pushAction({
       type: 'itemize-groceries',
       undo: async () => {
@@ -2169,6 +2185,7 @@ export function useGroceryList() {
           }
           await setQuantities('prev');
           await setFlags(false);
+          await setAttribution(true);
         } finally { settleMutation(); }
       },
       redo: async () => {
@@ -2216,6 +2233,7 @@ export function useGroceryList() {
           }
           await setQuantities('next');
           await setFlags(true);
+          await setAttribution(false);
         } finally { settleMutation(); }
       },
     });

@@ -94,6 +94,7 @@ import {
   renamePackingBag as renamePackingBagAPI,
   deletePackingBag as deletePackingBagAPI,
   reorderPackingBags as reorderPackingBagsAPI,
+  setItemizeAttribution,
 } from '../api/client';
 import { ConnectionStatus } from '../types';
 
@@ -452,6 +453,9 @@ export function useSync() {
             }
           }
           await deleteGroceryItemAPI(realId);
+        } else if (change.type === 'grocery-itemize-attribution') {
+          const payload = change.payload as { batch: string; undone: boolean };
+          await setItemizeAttribution(payload.batch, payload.undone);
         } else if (change.type === 'grocery-edit') {
           const payload = change.payload as { id: string; name?: string; quantity?: string | null; store_id?: string | null };
           let realId = payload.id;

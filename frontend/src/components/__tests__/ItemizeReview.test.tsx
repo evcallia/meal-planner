@@ -20,6 +20,8 @@ import { ApiError } from '../../api/client'
 const tacosMon: ItemizeSelection = { key: 'k1', recipeId: 'd4', name: 'Tacos', meal: { date: '2026-12-21', line_index: 0 } }
 const tacosWed: ItemizeSelection = { key: 'k2', recipeId: 'd4', name: 'Tacos', meal: { date: '2026-12-23', line_index: 2 } }
 const curry: ItemizeSelection = { key: 'k3', recipeId: 'a1', name: 'Curry' }
+// A sent line, attributed to the recipe it was reviewed under.
+const tacos = (name: string) => ({ name, recipe_id: 'd4', recipe_name: 'Tacos' })
 
 const LINES: Record<string, string[]> = {
   d4: ['1 lb ground beef', 'Red pepper', 'Tortillas'],
@@ -65,7 +67,7 @@ describe('ItemizeReview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     const body = sentBody()
-    expect(body.items).toEqual([{ name: '1 lb ground beef' }, { name: 'Red pepper' }, { name: 'Tortillas' }])
+    expect(body.items).toEqual([tacos('1 lb ground beef'), tacos('Red pepper'), tacos('Tortillas')])
     expect(body.meals).toEqual([{ date: '2026-12-21', line_index: 0 }])
     expect(retry).toBeInTheDocument()
   })
@@ -95,8 +97,8 @@ describe('ItemizeReview', () => {
     fireEvent.change(await screen.findByDisplayValue('Red pepper'), { target: { value: 'Green pepper' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
     await waitFor(() => expect(mockItemize).toHaveBeenCalled())
-    expect(sentBody().items).toContainEqual({ name: 'Green pepper' })
-    expect(sentBody().items).not.toContainEqual({ name: 'Red pepper' })
+    expect(sentBody().items).toContainEqual(tacos('Green pepper'))
+    expect(sentBody().items).not.toContainEqual(tacos('Red pepper'))
   })
 
   it('does not send unticked or emptied lines', async () => {
@@ -107,7 +109,7 @@ describe('ItemizeReview', () => {
     fireEvent.change(within(section).getByDisplayValue('Tortillas'), { target: { value: '  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 item' }))
     await waitFor(() => expect(mockItemize).toHaveBeenCalled())
-    expect(sentBody().items).toEqual([{ name: 'Red pepper' }])
+    expect(sentBody().items).toEqual([tacos('Red pepper')])
   })
 
   it('sends every selected meal line with its date and line index', async () => {
@@ -124,6 +126,8 @@ describe('ItemizeReview', () => {
       { date: '2026-12-21', line_index: 0 },
       { date: '2026-12-23', line_index: 2 },
     ])
+    // A searched recipe's lines are attributed to it too.
+    expect(sentBody().items).toContainEqual({ name: 'Rice', recipe_id: 'a1', recipe_name: 'Curry' })
     // onDone gets the server's answer (what changed, for undo) and the count sent.
     expect(onDone).toHaveBeenCalledWith(result, 8)
   })

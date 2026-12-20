@@ -980,16 +980,23 @@ export async function getMealieIngredients(id: string): Promise<{ lines: string[
   return fetchAPI<{ lines: string[] }>(`/mealie/recipes/${encodeURIComponent(id)}/ingredients`);
 }
 
-// created/bumped/marked are what undo reverses; marked holds only the meal lines that exist.
+// created/bumped/marked/batch are what undo reverses; marked holds only the meal lines that exist.
 export interface ItemizeResult {
   sections: GrocerySection[];
   created: string[];
   bumped: { id: string; previous_quantity: string | null }[];
   marked: { date: string; line_index: number; was_itemized: boolean }[];
+  // Names the recipe attribution this request added.
+  batch: string;
+}
+
+// Hides (undone) or restores the recipe attribution one itemize added.
+export async function setItemizeAttribution(batch: string, undone: boolean): Promise<{ sections: GrocerySection[] }> {
+  return fetchAPI<{ sections: GrocerySection[] }>(`/grocery/itemize/${batch}`, { method: 'PATCH', body: JSON.stringify({ undone }) });
 }
 
 export async function itemizeGroceries(body: {
-  items: { name: string }[];
+  items: { name: string; recipe_id: string; recipe_name: string }[];
   meals: { date: string; line_index: number }[];
 }): Promise<ItemizeResult> {
   return fetchAPI<ItemizeResult>('/grocery/itemize', { method: 'POST', body: JSON.stringify(body) });
