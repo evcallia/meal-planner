@@ -60,4 +60,9 @@ describe('GroceryListView Add from meals', () => {
       expect(cls).not.toContain('flex-1');
     }
   });
+
+  it('labels the header button "From meals" so it fits a phone', () => {
+    render(<GroceryListView mealie={mealie(true)} />);
+    expect(screen.getByRole('button', { name: 'Add from meals' })).toHaveTextContent(/^From meals$/);
+  });
 });
