@@ -121,4 +121,16 @@ describe('MealItem recipe link', () => {
     fireEvent.click(screen.getByText('Tacos'))
     expect(props.onTextClick).toHaveBeenCalledTimes(1)
   })
+
+  it.each([
+    ['left edge', 0, '8px'],
+    ['right edge', 414, `${430 - 160 - 8}px`],
+  ])('keeps the menu inside the viewport at the %s', (_edge, left, expected) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 430 })
+    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={vi.fn()} />)
+    const button = screen.getByRole('button', { name: 'Recipe link' })
+    button.getBoundingClientRect = () => ({ left, right: left + 16, top: 100, bottom: 116, width: 16, height: 16, x: left, y: 100, toJSON: () => ({}) })
+    fireEvent.click(button)
+    expect(screen.getByRole('menu').style.left).toBe(expected)
+  })
 })

@@ -1,7 +1,8 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { autoLinkUrls } from '../utils/autolink';
 import { lineRecipeId, unlinkLine } from '../utils/mealieLink';
+import { placeMenu } from '../utils/menuPosition';
 import { decodeHtmlEntities } from '../utils/html';
 import { sanitizeHtml } from '../utils/sanitize';
 
@@ -25,6 +26,8 @@ interface MealItemProps {
 }
 
 const SWIPE_THRESHOLD = 50;
+// Menu size before it has been measured: its min width and about two rows.
+const RECIPE_MENU_SIZE = { width: 160, height: 88 };
 const SWIPE_MAX = 80;
 
 export function MealItem({
@@ -50,14 +53,26 @@ export function MealItem({
   const textRef = useRef<HTMLSpanElement>(null);
   const recipeMenuRef = useRef<HTMLDivElement>(null);
   const recipeButtonRef = useRef<HTMLButtonElement>(null);
-  const [recipeMenu, setRecipeMenu] = useState<{ top: number; right: number; href: string | null } | null>(null);
+  const [recipeMenu, setRecipeMenu] = useState<{ anchor: { left: number; right: number; top: number; bottom: number }; href: string | null } | null>(null);
+  const [recipeMenuSize, setRecipeMenuSize] = useState(RECIPE_MENU_SIZE);
 
   const openRecipeMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
+    const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
     const href = missing ? null : recipeUrl || textRef.current?.querySelector('a.mealie-recipe[href]')?.getAttribute('href') || null;
-    setRecipeMenu(m => (m ? null : { top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right), href }));
+    setRecipeMenu(m => (m ? null : { anchor: { left, right, top, bottom }, href }));
   };
+
+  // Re-places the menu with its real size once it has rendered.
+  useLayoutEffect(() => {
+    const el = recipeMenuRef.current;
+    if (!recipeMenu || !el || !el.offsetWidth) return;
+    setRecipeMenuSize(prev => (prev.width === el.offsetWidth && prev.height === el.offsetHeight
+      ? prev : { width: el.offsetWidth, height: el.offsetHeight }));
+  }, [recipeMenu]);
+  const recipeMenuSpot = recipeMenu
+    ? placeMenu(recipeMenu.anchor, recipeMenuSize, { width: window.innerWidth, height: window.innerHeight })
+    : null;
 
   useEffect(() => {
     if (!recipeMenu) return;
@@ -248,7 +263,7 @@ export function MealItem({
           <div
             ref={recipeMenuRef}
             role="menu"
-            style={{ position: 'fixed', top: recipeMenu.top, right: recipeMenu.right }}
+            style={{ position: 'fixed', top: recipeMenuSpot?.top, left: recipeMenuSpot?.left }}
             className="z-60 glass-menu rounded-md py-1 min-w-[160px] text-sm shadow-lg"
             // Portal events still bubble through the React tree to the swipe/drag handlers.
             onClick={e => e.stopPropagation()}
