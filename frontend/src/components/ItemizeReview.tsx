@@ -20,7 +20,7 @@ interface ReviewLine {
   ticked: boolean;
   // Mealie's food label for the original line; kept when the text is edited.
   label: string;
-  // Set only for a line Mealie gave a count; edited as text, read by lineQuantity.
+  // Set only for a line Mealie gave a count; digits only, at most MAX_QUANTITY.
   qty?: string;
 }
 
@@ -57,7 +57,9 @@ export function formatMealDate(date: string): string {
   return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+// Match the server's itemize limits.
 const MAX_QUANTITY = 999;
+const MAX_ITEMS = 500;
 
 const toLines = (lines: string[], labels?: string[], quantities?: number[]): ReviewLine[] =>
   lines.map((text, i) => {
@@ -65,11 +67,14 @@ const toLines = (lines: string[], labels?: string[], quantities?: number[]): Rev
     return { text, ticked: true, label: labels?.[i]?.trim() ?? '', ...(q > 0 ? { qty: String(q) } : {}) };
   });
 
-// A blank or invalid count is one; the server rejects more than MAX_QUANTITY.
-function lineQuantity(l: ReviewLine): number {
-  const n = /^\s*\d+\s*$/.test(l.qty ?? '') ? Number(l.qty) : 1;
-  return Math.min(Math.max(n, 1), MAX_QUANTITY);
+// Keeps digits only and clamps to MAX_QUANTITY, so the box shows what is sent.
+function cleanQuantity(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  return digits !== '' && Number(digits) > MAX_QUANTITY ? String(MAX_QUANTITY) : digits;
 }
+
+// A count box left blank or 0 blocks Add while its line is ticked.
+const badQuantity = (l: ReviewLine) => l.qty !== undefined && !(Number(l.qty) >= 1);
 
 let nextGid = 0;
 
@@ -165,7 +170,7 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   });
   // Each line is attributed to the recipe it was reviewed under, edited or not.
   const items = loaded.flatMap(({ groups }) => groups.flatMap(g => g.lines.filter(isSent).map(l => {
-    const quantity = lineQuantity(l);
+    const quantity = l.qty === undefined ? 1 : Number(l.qty);
     return {
       name: l.text.trim(), recipe_id: g.recipeId, recipe_name: g.name,
       ...(l.label ? { category: l.label } : {}),
@@ -176,6 +181,8 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   const meals = loaded.flatMap(({ sel }) => (sel.meal ? [sel.meal] : []))
     .filter((m, i, all) => all.findIndex(o => o.date === m.date && o.line_index === m.line_index) === i);
   const count = items.length;
+  const invalid = loaded.some(({ groups }) => groups.some(g => g.lines.some(l => isSent(l) && badQuantity(l))));
+  const tooMany = count > MAX_ITEMS || meals.length > MAX_ITEMS;
 
   const add = async () => {
     setAdding(true);
@@ -283,9 +290,10 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
                               type="text"
                               inputMode="numeric"
                               aria-label="Quantity"
+                              aria-invalid={isSent(line) && badQuantity(line)}
                               value={line.qty}
-                              onChange={e => updateLine(sel.key, g.gid, i, { qty: e.target.value })}
-                              className={`w-10 px-1 py-1 text-sm text-center rounded border border-gray-200 dark:border-gray-700 bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
+                              onChange={e => updateLine(sel.key, g.gid, i, { qty: cleanQuantity(e.target.value) })}
+                              className={`w-10 px-1 py-1 text-sm text-center rounded border ${isSent(line) && badQuantity(line) ? 'border-red-500 dark:border-red-400' : 'border-gray-200 dark:border-gray-700'} bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
                             />
                           )}
                           <input
@@ -307,12 +315,15 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
         })}
       </div>
       <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700 space-y-2">
+        {tooMany && (
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400">Too many items — untick some, max {MAX_ITEMS}</p>
+        )}
         {addError && (
           <p role="alert" className="text-sm text-red-600 dark:text-red-400">Couldn't add the items. Try again.</p>
         )}
         <button
           onClick={add}
-          disabled={!isOnline || adding || count === 0}
+          disabled={!isOnline || adding || count === 0 || invalid || tooMany}
           className="w-full py-2 text-sm font-medium text-white bg-blue-500 hover:bg-blue-600 disabled:bg-gray-300 dark:disabled:bg-gray-600 rounded-lg transition-colors"
         >
           Add {count} {count === 1 ? 'item' : 'items'}

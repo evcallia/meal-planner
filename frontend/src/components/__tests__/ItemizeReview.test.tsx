@@ -123,37 +123,89 @@ describe('ItemizeReview', () => {
 
     it('sends the count, edited or not, and omits it for one', async () => {
       mockIngredients.mockResolvedValue({
-        lines: ['Apples', 'Onion', 'Tomatoes', 'Limes', 'Flour'], quantities: [2, 1, 2, 3, 0], labels: ['Produce', '', '', '', ''],
+        lines: ['Apples', 'Onion', 'Tomatoes', 'Flour'], quantities: [2, 1, 2, 0], labels: ['Produce', '', '', ''],
       })
       renderReview([tacosMon])
       await screen.findByDisplayValue('Apples')
-      const [, , tomatoes, limes] = screen.getAllByRole('textbox', { name: 'Quantity' })
+      const [, , tomatoes] = screen.getAllByRole('textbox', { name: 'Quantity' })
       fireEvent.change(tomatoes, { target: { value: '5' } })
-      fireEvent.change(limes, { target: { value: '' } })
       fireEvent.change(screen.getByDisplayValue('Apples'), { target: { value: 'Green apples' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Add 5 items' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Add 4 items' }))
       await waitFor(() => expect(mockItemize).toHaveBeenCalled())
       expect(sentBody().items).toEqual([
         { ...tacos('Green apples'), category: 'Produce', quantity: 2 },
         tacos('Onion'),
         { ...tacos('Tomatoes'), quantity: 5 },
-        tacos('Limes'),
         tacos('Flour'),
       ])
     })
 
-    it('clamps a count past the limit and reads junk as one', async () => {
+    it('keeps digits only and clamps past the limit in the box', async () => {
       mockIngredients.mockResolvedValue({ lines: ['Apples', 'Pears'], quantities: [2, 2] })
       renderReview([tacosMon])
       await screen.findByDisplayValue('Apples')
       const [apples, pears] = screen.getAllByRole('textbox', { name: 'Quantity' })
       fireEvent.change(apples, { target: { value: '5000' } })
-      fireEvent.change(pears, { target: { value: '2x' } })
+      fireEvent.change(pears, { target: { value: '3x' } })
+      expect(apples).toHaveValue('999')
+      expect(pears).toHaveValue('3')
       fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
       await waitFor(() => expect(mockItemize).toHaveBeenCalled())
-      expect(sentBody().items).toEqual([{ ...tacos('Apples'), quantity: 999 }, tacos('Pears')])
+      expect(sentBody().items).toEqual([{ ...tacos('Apples'), quantity: 999 }, { ...tacos('Pears'), quantity: 3 }])
     })
 
+    it('a blank or 0 count marks the box invalid and blocks Add until fixed or unticked', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Apples', 'Pears'], quantities: [2, 2] })
+      renderReview([tacosMon])
+      await screen.findByDisplayValue('Apples')
+      const [apples, pears] = screen.getAllByRole('textbox', { name: 'Quantity' })
+      const add = () => screen.getByRole('button', { name: /^Add/ })
+      fireEvent.change(apples, { target: { value: '' } })
+      fireEvent.change(pears, { target: { value: '0' } })
+      expect(apples).toHaveAttribute('aria-invalid', 'true')
+      expect(pears).toHaveAttribute('aria-invalid', 'true')
+      expect(apples.className).toContain('border-red-500')
+      expect(add()).toBeDisabled()
+
+      fireEvent.change(apples, { target: { value: '4' } })
+      expect(apples).toHaveAttribute('aria-invalid', 'false')
+      expect(add()).toBeDisabled()
+      fireEvent.click(screen.getAllByRole('checkbox')[1])
+      expect(pears).toHaveAttribute('aria-invalid', 'false')
+      expect(add()).toBeEnabled()
+      fireEvent.click(add())
+      await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+      expect(sentBody().items).toEqual([{ ...tacos('Apples'), quantity: 4 }])
+    })
+  })
+
+  describe('request size', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `Item ${i}`)
+
+    it('over 500 lines says so and blocks Add until some are unticked', async () => {
+      mockIngredients.mockResolvedValue({ lines: many(501) })
+      renderReview([tacosMon])
+      await screen.findByDisplayValue('Item 500')
+      expect(screen.getByRole('alert')).toHaveTextContent('Too many items — untick some, max 500')
+      expect(screen.getByRole('button', { name: 'Add 501 items' })).toBeDisabled()
+      fireEvent.click(screen.getAllByRole('checkbox')[0])
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Add 500 items' })).toBeEnabled()
+    })
+
+    it('over 500 meal lines says so', async () => {
+      mockIngredients.mockResolvedValue({ lines: [] })
+      const sels: ItemizeSelection[] = Array.from({ length: 501 }, (_, i) => ({
+        key: `m${i}`, recipeId: 'd4', name: 'Tacos', meal: { date: '2026-12-21', line_index: i },
+      }))
+      renderReview(sels)
+      await waitFor(() => expect(screen.getAllByText('No ingredients.')).toHaveLength(501))
+      expect(screen.getByRole('alert')).toHaveTextContent('Too many items — untick some, max 500')
+      expect(screen.getByRole('button', { name: /^Add/ })).toBeDisabled()
+    })
+  })
+
+  describe('sub-recipe counts', () => {
     it('carries sub-recipe counts', async () => {
       mockIngredients.mockResolvedValue({
         lines: ['Lettuce'], quantities: [0],
