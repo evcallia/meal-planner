@@ -41,16 +41,48 @@ function replaceNodes(old: Node[], fragment: DocumentFragment): Node | null {
   return last;
 }
 
-// nodes are the caret's line (siblings). Caret in a link: that link is the target.
-// Otherwise the text after the line's last link, minus a leading separator; a line
-// without links is targeted whole. Text inside a node that also holds a link is not
-// part of the trailing segment.
-export function recipeTarget(nodes: Node[], caret: Node | null): RecipeTarget | null {
+function insertAfter(node: Node, separator: string, fragment: DocumentFragment): Node | null {
+  if (separator) fragment.prepend(document.createTextNode(separator));
+  const last = fragment.lastChild;
+  node.parentNode!.insertBefore(fragment, node.nextSibling);
+  return last;
+}
+
+// Text typed into a link past its recipe's name and a separator ("Salmon + ri"):
+// the length of the name part and the spilled separator/query. Whitespace alone
+// is not a separator here, so "Tacos al pastor" is a retyped link.
+function spill(text: string, name: string | undefined): { keep: number; separator: string; query: string } | null {
+  if (!name || !text.toLowerCase().startsWith(name.toLowerCase())) return null;
+  const { separator, query } = splitSeparator(text.slice(name.length));
+  if (!separator.trim() || !query) return null;
+  return { keep: name.length, separator, query };
+}
+
+// nodes are the caret's line (siblings). Caret in a link: that link is the target,
+// unless text spilled into it (see spill). Otherwise the text after the line's last
+// link, minus a leading separator; a line without links is targeted whole. Text
+// inside a node that also holds a link is not part of the trailing segment.
+export function recipeTarget(
+  nodes: Node[], caret: Node | null, recipeName?: (id: string) => string | undefined,
+): RecipeTarget | null {
   if (nodes.length === 0) return null;
   const linkedIds = lineRecipeIds(nodesHtml(nodes));
   const anchor = caretAnchor(nodes, caret);
   if (anchor) {
-    return { query: anchor.textContent ?? '', linkedIds, apply: f => replaceNodes([anchor], f) };
+    const text = anchor.textContent ?? '';
+    const id = lineRecipeIds(anchor.outerHTML)[0];
+    const spilled = spill(text, id ? recipeName?.(id) : undefined);
+    if (spilled) {
+      return {
+        query: spilled.query,
+        linkedIds,
+        apply: f => {
+          anchor.textContent = text.slice(0, spilled.keep);
+          return insertAfter(anchor, spilled.separator, f);
+        },
+      };
+    }
+    return { query: text, linkedIds, apply: f => replaceNodes([anchor], f) };
   }
   let last = -1;
   nodes.forEach((n, i) => { if (hasRecipeAnchor(n)) last = i; });
@@ -63,11 +95,42 @@ export function recipeTarget(nodes: Node[], caret: Node | null): RecipeTarget | 
     query,
     linkedIds,
     apply: f => {
+      if (!rest.length) return insertAfter(nodes[last], separator, f);
       if (separator) f.prepend(document.createTextNode(separator));
-      if (rest.length) return replaceNodes(rest, f);
-      const lastChild = f.lastChild;
-      nodes[last].parentNode!.insertBefore(f, nodes[last].nextSibling);
-      return lastChild;
+      return replaceNodes(rest, f);
     },
   };
+}
+
+// Collapsed caret at the end of a recipe link moves to just after it (into a new
+// text node if needed), so typed text does not extend the link.
+export function moveCaretOutOfLinkEnd(editor: HTMLElement): void {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return;
+  const range = sel.getRangeAt(0);
+  if (range.collapsed === false) return;
+  const { startContainer: container, startOffset: offset } = range;
+  if (!editor.contains(container)) return;
+  let anchor: Node | null = container;
+  while (anchor && anchor !== editor && !isRecipeAnchor(anchor)) anchor = anchor.parentNode;
+  if (!anchor || anchor === editor) return;
+
+  const after = container.nodeType === Node.TEXT_NODE
+    ? (container as Text).data.slice(offset)
+    : Array.from(container.childNodes).slice(offset).map(n => n.textContent ?? '').join('');
+  if (after) return;
+  for (let n: Node = container; n !== anchor; n = n.parentNode!) {
+    for (let sib = n.nextSibling; sib; sib = sib.nextSibling) if (sib.textContent) return;
+  }
+
+  let next = anchor.nextSibling;
+  if (!next || next.nodeType !== Node.TEXT_NODE) {
+    next = document.createTextNode('');
+    anchor.parentNode!.insertBefore(next, anchor.nextSibling);
+  }
+  const moved = document.createRange();
+  moved.setStart(next, 0);
+  moved.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(moved);
 }

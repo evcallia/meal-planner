@@ -97,8 +97,13 @@ describe('RichTextEditor recipe suggestions', () => {
   describe('after a link on the line', () => {
     const salmon = { id: 's1', slug: 'salmon', name: 'Salmon' }
     const rice = { id: 'r2', slug: 'rice-pilaf', name: 'Rice Pilaf' }
-    const all = [...recipes, salmon, rice]
-    const multi = { suggest: (t: string) => matchRecipes(t, all), linkRecipe: (r: typeof all[number]) => linkHtml(r, URL) }
+    const pastor = { id: 'p5', slug: 'tacos-al-pastor', name: 'Tacos al Pastor' }
+    const all = [...recipes, salmon, rice, pastor]
+    const multi = {
+      suggest: (t: string) => matchRecipes(t, all),
+      linkRecipe: (r: typeof all[number]) => linkHtml(r, URL),
+      recipeName: (id: string) => all.find(r => r.id === id)?.name,
+    }
 
     it('suggests from the text after the last link and links only that segment', () => {
       const { editor, onChange } = setup(`Pizza<div>${linkHtml(salmon, URL)} + r</div>`, multi)
@@ -136,6 +141,57 @@ describe('RichTextEditor recipe suggestions', () => {
       typeInto(editor, editor.querySelector('a')!.firstChild as Text, 'Tac')
       fireEvent.mouseDown(screen.getByRole('option', { name: 'Tacos' }))
       expect(onChange.mock.calls.at(-1)![0]).toBe(`${linkHtml(recipes[2], URL)} + ${linkHtml(rice, URL)}`)
+    })
+
+    it.each(['beforeinput', 'compositionstart'])('%s at the end of a link moves the caret after it', (type) => {
+      const { editor, onChange } = setup(`Pizza<div>${linkHtml(salmon, URL)}</div>`, multi)
+      const div = editor.querySelector('div')!
+      const inLink = editor.querySelector('a')!.firstChild as Text
+      caret.caretAt(inLink, inLink.data.length)
+      fireEvent(editor, new Event(type))
+      const after = caret.range!.startContainer
+      expect(after.nodeType).toBe(Node.TEXT_NODE)
+      expect(after.previousSibling).toBe(editor.querySelector('a'))
+      expect(caret.range!.startOffset).toBe(0)
+
+      typeInto(editor, after as Text, ' + ric')
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Rice Pilaf' }))
+      expect(onChange.mock.calls.at(-1)![0]).toBe(`Pizza<div>${linkHtml(salmon, URL)} + ${linkHtml(rice, URL)}</div>`)
+      expect(div.querySelectorAll('a.mealie-recipe')).toHaveLength(2)
+    })
+
+    it('beforeinput mid-link leaves the caret where it is', () => {
+      const { editor } = setup(linkHtml(salmon, URL), multi)
+      const inLink = editor.querySelector('a')!.firstChild as Text
+      caret.caretAt(inLink, 3)
+      fireEvent(editor, new Event('beforeinput'))
+      expect(caret.range!.startContainer).toBe(inLink)
+      expect(caret.range!.startOffset).toBe(3)
+    })
+
+    it('beforeinput at the end of a link reuses the text node after it', () => {
+      const { editor } = setup(`${linkHtml(salmon, URL)} tonight`, multi)
+      const inLink = editor.querySelector('a')!.firstChild as Text
+      caret.caretAt(inLink, inLink.data.length)
+      fireEvent(editor, new Event('beforeinput'))
+      expect(caret.range!.startContainer).toBe(editor.lastChild)
+      expect(editor.childNodes).toHaveLength(2)
+    })
+
+    it.each([' + ric', ' and ric', ', ric'])('text %j that landed inside the link is split out and linked, keeping the first link', (typed) => {
+      const { editor, onChange } = setup(`Pizza<div>${linkHtml(salmon, URL)}</div>`, multi)
+      typeInto(editor, editor.querySelector('a')!.firstChild as Text, `Salmon${typed}`)
+      expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Rice Pilaf'])
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Rice Pilaf' }))
+      const sep = typed.slice(0, -3)
+      expect(onChange.mock.calls.at(-1)![0]).toBe(`Pizza<div>${linkHtml(salmon, URL)}${sep}${linkHtml(rice, URL)}</div>`)
+    })
+
+    it('retyping a link with only spaces after its name still relinks it', () => {
+      const { editor, onChange } = setup(linkHtml(recipes[2], URL), multi)
+      typeInto(editor, editor.querySelector('a')!.firstChild as Text, 'Tacos al past')
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Tacos al Pastor' }))
+      expect(onChange.mock.calls.at(-1)![0]).toBe(linkHtml(pastor, URL))
     })
 
     it('typing inside one of two links keeps both anchors', () => {

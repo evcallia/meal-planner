@@ -178,6 +178,25 @@ describe.each([false, true])('DayCard with several recipes on a line (compact=%s
     expect(onNotesChange).toHaveBeenLastCalledWith(`${linkHtml(salmon, URL)} + ${linkHtml(recipes[1], URL)}`)
   })
 
+  it('text typed into the end of the first link is linked as a second recipe', () => {
+    const onNotesChange = vi.fn()
+    render(
+      <DayCard
+        day={day(linkHtml(salmon, URL))}
+        isToday={false}
+        onNotesChange={onNotesChange}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: true, recipes: all, publicUrl: URL }}
+      />
+    )
+    const editor = openEditor('Salmon')
+    typeAtEnd(editor, editor.querySelector('a')!.firstChild as Text, 'Salmon + tac')
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Tacos' }))
+    fireEvent.blur(editor)
+    expect(onNotesChange).toHaveBeenLastCalledWith(`${linkHtml(salmon, URL)} + ${linkHtml(recipes[1], URL)}`)
+  })
+
   it('Unlink of one of two recipes keeps the other link and the text', () => {
     const onNotesChange = vi.fn()
     render(

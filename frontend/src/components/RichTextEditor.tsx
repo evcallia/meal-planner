@@ -1,7 +1,7 @@
 import { useRef, useEffect, useCallback, useState } from 'react';
 import { sanitizeHtml } from '../utils/sanitize';
 import type { MealieRecipe } from '../api/client';
-import { recipeTarget } from '../utils/recipeSegment';
+import { moveCaretOutOfLinkEnd, recipeTarget } from '../utils/recipeSegment';
 import { RecipeSuggestions } from './RecipeSuggestions';
 
 interface RichTextEditorProps {
@@ -14,6 +14,8 @@ interface RichTextEditorProps {
   suggest?: (lineText: string) => MealieRecipe[];
   // Link HTML for a picked suggestion; it replaces the segment the query came from.
   linkRecipe?: (recipe: MealieRecipe) => string;
+  // Synced name of a linked recipe, to tell text typed into its link from a retype.
+  recipeName?: (id: string) => string | undefined;
 }
 
 const BLOCK_TAGS = new Set(['DIV', 'P']);
@@ -55,7 +57,7 @@ function caretNode(editor: HTMLElement): Node | null {
   return editor.contains(node) ? node : null;
 }
 
-export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus = false, suggest, linkRecipe }: RichTextEditorProps) {
+export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus = false, suggest, linkRecipe, recipeName }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const isComposing = useRef(false);
   const isUserEditing = useRef(false);
@@ -81,13 +83,13 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
     }
     const nodes = caretLineNodes(editor);
     const caret = caretNode(editor);
-    const target = recipeTarget(nodes, caret);
+    const target = recipeTarget(nodes, caret, recipeName);
     const found = target ? suggest(target.query).filter(r => !target.linkedIds.includes(r.id)) : [];
     lineNodesRef.current = found.length ? nodes : [];
     caretRef.current = found.length ? caret : null;
     setMatches(found);
     setActive(-1);
-  }, [suggest, linkRecipe, closeSuggestions]);
+  }, [suggest, linkRecipe, recipeName, closeSuggestions]);
 
   const pickRecipe = useCallback((recipe: MealieRecipe) => {
     const editor = editorRef.current;
@@ -99,7 +101,7 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
       caret = caretRef.current;
     }
     closeSuggestions();
-    const target = recipeTarget(nodes, caret);
+    const target = recipeTarget(nodes, caret, recipeName);
     if (!target) return;
 
     const tpl = document.createElement('template');
@@ -117,7 +119,20 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
     }
     isUserEditing.current = true;
     onChange(editor.innerHTML);
-  }, [linkRecipe, onChange, closeSuggestions]);
+  }, [linkRecipe, recipeName, onChange, closeSuggestions]);
+
+  // Native listeners: React's onBeforeInput is not the native beforeinput event.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const keepOut = () => moveCaretOutOfLinkEnd(editor);
+    editor.addEventListener('beforeinput', keepOut);
+    editor.addEventListener('compositionstart', keepOut);
+    return () => {
+      editor.removeEventListener('beforeinput', keepOut);
+      editor.removeEventListener('compositionstart', keepOut);
+    };
+  }, []);
 
   // Set initial content and handle auto-focus
   useEffect(() => {

@@ -184,6 +184,7 @@ export function DayCard({
   );
   const mealiePublicUrl = mealie?.publicUrl ?? '';
   const linkRecipe = useCallback((r: MealieRecipe) => linkHtml(r, mealiePublicUrl), [mealiePublicUrl]);
+  const recipeName = useCallback((id: string) => mealieRecipes?.find(r => r.id === id)?.name, [mealieRecipes]);
 
   // Current Mealie URLs of a line's recipes that are in the synced list.
   const recipeUrlsFor = (line: string): Record<string, string | undefined> => {
@@ -584,6 +585,7 @@ export function DayCard({
                   autoFocus={true}
                   suggest={suggestRecipes}
                   linkRecipe={linkRecipe}
+                  recipeName={recipeName}
                 />
               </div>
             ) : collapseHeight !== null ? (
@@ -815,6 +817,7 @@ export function DayCard({
                 autoFocus={true}
                 suggest={suggestRecipes}
                 linkRecipe={linkRecipe}
+                recipeName={recipeName}
               />
               {saveStatus !== 'idle' && (
                 <div className="text-xs text-gray-400 dark:text-gray-500 mt-2">

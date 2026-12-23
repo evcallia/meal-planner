@@ -63,6 +63,24 @@ describe('recipeTarget', () => {
     expect(div.innerHTML).toBe(`${linkHtml(beans, URL)} + ${linkHtml(rice, URL)}`);
   });
 
+  it('splits text spilled into a link after its name into a new segment', () => {
+    const div = line(`${linkHtml(salmon, URL)}`);
+    const a = div.querySelector('a')!;
+    a.firstChild!.textContent = 'Salmon / ric';
+    const names: Record<string, string> = { s1: 'Salmon' };
+    const t = recipeTarget(Array.from(div.childNodes), a.firstChild, id => names[id])!;
+    expect(t.query).toBe('ric');
+    t.apply(fragment(linkHtml(rice, URL)));
+    expect(div.innerHTML).toBe(`${linkHtml(salmon, URL)} / ${linkHtml(rice, URL)}`);
+  });
+
+  it('without the recipe name, spilled text is a retype of the link', () => {
+    const div = line(`${linkHtml(salmon, URL)}`);
+    const a = div.querySelector('a')!;
+    a.firstChild!.textContent = 'Salmon + ric';
+    expect(recipeTarget(Array.from(div.childNodes), a.firstChild)!.query).toBe('Salmon + ric');
+  });
+
   it('returns null for an empty line', () => {
     expect(recipeTarget([], null)).toBeNull();
   });
