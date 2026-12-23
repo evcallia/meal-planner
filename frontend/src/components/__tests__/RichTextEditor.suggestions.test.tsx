@@ -94,6 +94,60 @@ describe('RichTextEditor recipe suggestions', () => {
     expect(html).toContain('>Tacos al pastor</a>')
   })
 
+  describe('after a link on the line', () => {
+    const salmon = { id: 's1', slug: 'salmon', name: 'Salmon' }
+    const rice = { id: 'r2', slug: 'rice-pilaf', name: 'Rice Pilaf' }
+    const all = [...recipes, salmon, rice]
+    const multi = { suggest: (t: string) => matchRecipes(t, all), linkRecipe: (r: typeof all[number]) => linkHtml(r, URL) }
+
+    it('suggests from the text after the last link and links only that segment', () => {
+      const { editor, onChange } = setup(`Pizza<div>${linkHtml(salmon, URL)} + r</div>`, multi)
+      const div = editor.querySelector('div')!
+      typeInto(editor, div.lastChild as Text, ' + ric')
+      expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Rice Pilaf'])
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Rice Pilaf' }))
+      expect(onChange.mock.calls.at(-1)![0]).toBe(`Pizza<div>${linkHtml(salmon, URL)} + ${linkHtml(rice, URL)}</div>`)
+      expect(caret.range!.startContainer).toBe(div)
+      expect(caret.range!.startOffset).toBe(div.childNodes.length)
+    })
+
+    it.each([' and tac', ', tac', ' with tac', ' & tac', ' / tac'])('ignores the separator in %j', (typed) => {
+      const { editor, onChange } = setup(`${linkHtml(salmon, URL)} x`, multi)
+      typeInto(editor, editor.lastChild as Text, typed)
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Tacos' }))
+      const sep = typed.slice(0, -3).replace('&', '&amp;')
+      expect(onChange.mock.calls.at(-1)![0]).toBe(`${linkHtml(salmon, URL)}${sep}${linkHtml(recipes[2], URL)}`)
+    })
+
+    it('does not suggest recipes already linked on the line', () => {
+      const { editor } = setup(`${linkHtml(salmon, URL)} x`, multi)
+      typeInto(editor, editor.lastChild as Text, ' + salm')
+      expect(screen.queryByRole('listbox')).toBeNull()
+    })
+
+    it('shows nothing while only a separator follows the link', () => {
+      const { editor } = setup(`${linkHtml(salmon, URL)} x`, multi)
+      typeInto(editor, editor.lastChild as Text, ' and ')
+      expect(screen.queryByRole('listbox')).toBeNull()
+    })
+
+    it('retyping inside the first of two links relinks only that one', () => {
+      const { editor, onChange } = setup(`${linkHtml(salmon, URL)} + ${linkHtml(rice, URL)}`, multi)
+      typeInto(editor, editor.querySelector('a')!.firstChild as Text, 'Tac')
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Tacos' }))
+      expect(onChange.mock.calls.at(-1)![0]).toBe(`${linkHtml(recipes[2], URL)} + ${linkHtml(rice, URL)}`)
+    })
+
+    it('typing inside one of two links keeps both anchors', () => {
+      const { editor, onChange } = setup(`${linkHtml(salmon, URL)} + ${linkHtml(rice, URL)}`, multi)
+      typeInto(editor, editor.querySelectorAll('a')[1].firstChild as Text, 'Rice Pilaf deluxe')
+      const html = onChange.mock.calls.at(-1)![0] as string
+      expect(html).toContain('class="mealie-recipe mr-s1"')
+      expect(html).toContain('class="mealie-recipe mr-r2"')
+      expect(html).toContain('>Rice Pilaf deluxe</a>')
+    })
+  })
+
   it('arrow keys highlight and Enter picks', () => {
     const { editor, onChange } = setup('x')
     typeInto(editor, editor.firstChild as Text, 'chick')

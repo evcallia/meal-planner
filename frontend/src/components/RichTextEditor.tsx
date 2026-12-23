@@ -1,7 +1,7 @@
 import { useRef, useEffect, useCallback, useState } from 'react';
 import { sanitizeHtml } from '../utils/sanitize';
 import type { MealieRecipe } from '../api/client';
-import { lineRecipeId } from '../utils/mealieLink';
+import { recipeTarget } from '../utils/recipeSegment';
 import { RecipeSuggestions } from './RecipeSuggestions';
 
 interface RichTextEditorProps {
@@ -12,7 +12,7 @@ interface RichTextEditorProps {
   autoFocus?: boolean;
   // Recipes to offer for the caret's line; omitted means no suggestions.
   suggest?: (lineText: string) => MealieRecipe[];
-  // HTML that replaces the caret's line when a suggestion is picked.
+  // Link HTML for a picked suggestion; it replaces the segment the query came from.
   linkRecipe?: (recipe: MealieRecipe) => string;
 }
 
@@ -48,10 +48,11 @@ function caretLineNodes(editor: HTMLElement): Node[] {
   return nodes;
 }
 
-function nodesHtml(nodes: Node[]): string {
-  const holder = document.createElement('div');
-  nodes.forEach(n => holder.appendChild(n.cloneNode(true)));
-  return holder.innerHTML;
+function caretNode(editor: HTMLElement): Node | null {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const node = sel.getRangeAt(0).startContainer;
+  return editor.contains(node) ? node : null;
 }
 
 export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus = false, suggest, linkRecipe }: RichTextEditorProps) {
@@ -61,13 +62,15 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
   const initialMount = useRef(true);
   const [matches, setMatches] = useState<MealieRecipe[]>([]);
   const [active, setActive] = useState(-1);
-  // Line nodes the open suggestions were computed for; used if the selection is gone at pick time.
+  // Line nodes and caret the open suggestions were computed for; used if the selection is gone at pick time.
   const lineNodesRef = useRef<Node[]>([]);
+  const caretRef = useRef<Node | null>(null);
 
   const closeSuggestions = useCallback(() => {
     setMatches(m => (m.length ? [] : m));
     setActive(-1);
     lineNodesRef.current = [];
+    caretRef.current = null;
   }, []);
 
   const updateSuggestions = useCallback(() => {
@@ -77,10 +80,11 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
       return;
     }
     const nodes = caretLineNodes(editor);
-    const text = nodes.map(n => n.textContent ?? '').join('');
-    const linkedId = lineRecipeId(nodesHtml(nodes));
-    const found = suggest(text).filter(r => r.id !== linkedId);
+    const caret = caretNode(editor);
+    const target = recipeTarget(nodes, caret);
+    const found = target ? suggest(target.query).filter(r => !target.linkedIds.includes(r.id)) : [];
     lineNodesRef.current = found.length ? nodes : [];
+    caretRef.current = found.length ? caret : null;
     setMatches(found);
     setActive(-1);
   }, [suggest, linkRecipe, closeSuggestions]);
@@ -89,15 +93,18 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
     const editor = editorRef.current;
     if (!editor || !linkRecipe) return;
     let nodes = caretLineNodes(editor);
-    if (nodes.length === 0) nodes = lineNodesRef.current.filter(n => n.isConnected && editor.contains(n));
+    let caret = caretNode(editor);
+    if (nodes.length === 0) {
+      nodes = lineNodesRef.current.filter(n => n.isConnected && editor.contains(n));
+      caret = caretRef.current;
+    }
     closeSuggestions();
-    if (nodes.length === 0) return;
+    const target = recipeTarget(nodes, caret);
+    if (!target) return;
 
     const tpl = document.createElement('template');
     tpl.innerHTML = sanitizeHtml(linkRecipe(recipe));
-    const inserted = tpl.content.lastChild;
-    nodes[0].parentNode!.insertBefore(tpl.content, nodes[0]);
-    nodes.forEach(n => n.parentNode?.removeChild(n));
+    const inserted = target.apply(tpl.content);
 
     // Caret goes after the link so further typing doesn't extend it.
     if (inserted) {

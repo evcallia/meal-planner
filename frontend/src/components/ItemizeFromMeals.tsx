@@ -4,7 +4,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { DayData } from '../types';
 import { decodeHtmlEntities } from '../utils/html';
 import { splitHtmlLines } from '../utils/htmlLines';
-import { lineRecipeId, recipeMissing } from '../utils/mealieLink';
+import { lineRecipes, recipeMissing } from '../utils/mealieLink';
 import { matchRecipes } from './RecipeSuggestions';
 import { ItemizeReview, formatMealDate, type ItemizeSelection } from './ItemizeReview';
 
@@ -24,7 +24,9 @@ function dateOffset(start: Date, offset: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-const mealKey = (date: string, lineIndex: number) => `meal:${date}:${lineIndex}`;
+// Lines with several recipes key each recipe; a line with one keeps the line's key.
+const mealKey = (date: string, lineIndex: number, recipeId?: string) =>
+  `meal:${date}:${lineIndex}${recipeId ? `:${recipeId}` : ''}`;
 
 function lineText(html: string): string {
   return decodeHtmlEntities(html.replace(/<[^>]*>/g, '')).trim();
@@ -176,29 +178,47 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
                     <ul className="space-y-1">
                       {lines.map((line, i) => {
                         const text = lineText(line);
-                        const linkedId = lineRecipeId(line);
+                        const linked = lineRecipes(line);
+                        const badge = itemized.has(i) && (
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">Itemized</span>
+                        );
+                        const checkbox = (key: string, id: string | null, name: string, label: string) => (
+                          <label className={`flex-1 min-w-0 flex items-center gap-2 text-sm ${id ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400 dark:text-gray-500'}`}>
+                            <input
+                              type="checkbox"
+                              disabled={!id}
+                              checked={selected.has(key)}
+                              onChange={() => id && toggle({ key, recipeId: id, name, meal: { date: day.date, line_index: i } })}
+                              className="w-4 h-4"
+                            />
+                            <span className="flex-1 min-w-0">{label}</span>
+                          </label>
+                        );
+                        if (linked.length > 1) {
+                          return (
+                            <li key={i} role="group" aria-label={text}>
+                              <p className="text-sm text-gray-500 dark:text-gray-400">{text}</p>
+                              <ul className="ml-6 space-y-1">
+                                {linked.map(r => {
+                                  const name = recipeById.get(r.id)?.name ?? r.name;
+                                  const id = recipeMissing(r.id, recipes) ? null : r.id;
+                                  return (
+                                    <li key={r.id} className="flex items-center gap-2">
+                                      {checkbox(mealKey(day.date, i, r.id), id, name, name)}
+                                      {badge}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </li>
+                          );
+                        }
+                        const linkedId = linked[0]?.id ?? null;
                         const id = recipeMissing(linkedId, recipes) ? null : linkedId;
-                        const key = mealKey(day.date, i);
                         return (
                           <li key={i} className="flex items-center gap-2">
-                            <label className={`flex-1 min-w-0 flex items-center gap-2 text-sm ${id ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400 dark:text-gray-500'}`}>
-                              <input
-                                type="checkbox"
-                                disabled={!id}
-                                checked={selected.has(key)}
-                                onChange={() => id && toggle({
-                                  key,
-                                  recipeId: id,
-                                  name: recipeById.get(id)?.name ?? text,
-                                  meal: { date: day.date, line_index: i },
-                                })}
-                                className="w-4 h-4"
-                              />
-                              <span className="flex-1 min-w-0">{text}</span>
-                            </label>
-                            {itemized.has(i) && (
-                              <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">Itemized</span>
-                            )}
+                            {checkbox(mealKey(day.date, i), id, (id && recipeById.get(id)?.name) || text, text)}
+                            {badge}
                           </li>
                         );
                       })}

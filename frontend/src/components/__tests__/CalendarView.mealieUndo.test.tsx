@@ -94,6 +94,49 @@ describe('CalendarView undo of Mealie links', () => {
     await waitFor(() => expect(within(card()).queryByRole('button', { name: 'Recipe link' })).toBeNull());
   });
 
+  it('undo of unlinking one of two recipes restores both; redo unlinks only that one', async () => {
+    const linked = `${linkHtml(recipes[0], URL)} + ${linkHtml(recipes[1], URL)}`;
+    const unlinked = `${linkHtml(recipes[0], URL)} + Tacos`;
+    serveNotes(linked);
+    renderCalendar(false);
+    fireEvent.click(await within(await findCard()).findByRole('button', { name: 'Recipe links' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink Tacos' }));
+    await waitFor(() => expect(lastSaved()).toBe(unlinked));
+    expect(await within(card()).findByRole('button', { name: 'Recipe link' })).toBeInTheDocument();
+
+    undoKey();
+    await waitFor(() => expect(lastSaved()).toBe(linked));
+    expect(await within(card()).findByRole('button', { name: 'Recipe links' })).toBeInTheDocument();
+
+    redoKey();
+    await waitFor(() => expect(lastSaved()).toBe(unlinked));
+    expect(await within(card()).findByRole('button', { name: 'Recipe link' })).toBeInTheDocument();
+  });
+
+  it('undo of linking a second recipe on a line keeps the first link', async () => {
+    const first = `${linkHtml(recipes[0], URL)} + t`;
+    serveNotes(first);
+    renderCalendar(true);
+    fireEvent.click(await within(await findCard()).findByText('Chicken Tikka Masala'));
+    const editor = card().querySelector('[contenteditable]') as HTMLElement;
+    const node = editor.lastChild as Text;
+    node.data = ' + tac';
+    caret.caretAt(node, node.data.length);
+    fireEvent.input(editor);
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Tacos' }));
+    fireEvent.blur(editor);
+    const both = `${linkHtml(recipes[0], URL)} + ${linkHtml(recipes[1], URL)}`;
+    await waitFor(() => expect(lastSaved()).toBe(both));
+
+    undoKey();
+    await waitFor(() => expect(lastSaved()).toBe(first));
+    expect(await within(card()).findByRole('button', { name: 'Recipe link' })).toBeInTheDocument();
+
+    redoKey();
+    await waitFor(() => expect(lastSaved()).toBe(both));
+    expect(await within(card()).findByRole('button', { name: 'Recipe links' })).toBeInTheDocument();
+  });
+
   it('undo of a picked suggestion restores the typed text; redo links again', async () => {
     serveNotes('Pizza');
     renderCalendar(true);

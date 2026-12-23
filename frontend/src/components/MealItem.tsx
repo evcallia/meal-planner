@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { autoLinkUrls } from '../utils/autolink';
-import { lineRecipeId, unlinkLine } from '../utils/mealieLink';
+import { lineRecipes, unlinkLine } from '../utils/mealieLink';
 import { placeMenu } from '../utils/menuPosition';
 import { decodeHtmlEntities } from '../utils/html';
 import { sanitizeHtml } from '../utils/sanitize';
@@ -18,11 +18,11 @@ interface MealItemProps {
   compact?: boolean;
   bgClass?: string;
   dragHandleMouseDown?: (e: React.MouseEvent) => void;
-  // Mealie link: Open in Mealie uses recipeUrl, else the link's own href.
-  recipeUrl?: string;
-  onUnlinkRecipe?: () => void;
-  // The linked recipe is no longer in Mealie: shown as plain text, with only Unlink.
-  recipeMissing?: boolean;
+  // Mealie links by recipe id: Open in Mealie uses recipeUrls[id], else the link's own href.
+  recipeUrls?: Record<string, string | undefined>;
+  onUnlinkRecipe?: (id: string) => void;
+  // Recipes no longer in Mealie: shown as plain text, with only Unlink.
+  missingRecipeIds?: string[];
 }
 
 const SWIPE_THRESHOLD = 50;
@@ -30,20 +30,25 @@ const SWIPE_THRESHOLD = 50;
 const RECIPE_MENU_SIZE = { width: 160, height: 88 };
 const SWIPE_MAX = 80;
 
-// Swaps the Mealie recipe anchor for a span so a tap edits and a long-press drags.
-function displayHtml(html: string): { html: string; recipeHref: string | null } {
-  if (!html.includes('mealie-recipe')) return { html, recipeHref: null };
+const ID_CLASS = /(?:^|\s)mr-([A-Za-z0-9-]+)(?=\s|$)/;
+
+// Swaps Mealie recipe anchors for spans so a tap edits and a long-press drags;
+// hrefs are read here, after sanitizing, by recipe id.
+function displayHtml(html: string): { html: string; hrefs: Map<string, string> } {
+  const hrefs = new Map<string, string>();
+  if (!html.includes('mealie-recipe')) return { html, hrefs };
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
-  let recipeHref: string | null = null;
   tpl.content.querySelectorAll('a.mealie-recipe').forEach(a => {
-    recipeHref ??= a.getAttribute('href');
+    const id = a.className.match(ID_CLASS)?.[1];
+    const href = a.getAttribute('href');
+    if (id && href && !hrefs.has(id)) hrefs.set(id, href);
     const span = document.createElement('span');
     span.className = a.className;
     span.append(...Array.from(a.childNodes));
     a.replaceWith(span);
   });
-  return { html: tpl.innerHTML, recipeHref };
+  return { html: tpl.innerHTML, hrefs };
 }
 
 export function MealItem({
@@ -58,29 +63,68 @@ export function MealItem({
   compact = false,
   bgClass = 'bg-transparent',
   dragHandleMouseDown,
-  recipeUrl,
+  recipeUrls,
   onUnlinkRecipe,
-  recipeMissing = false,
+  missingRecipeIds,
 }: MealItemProps) {
   const decodedHtml = decodeHtmlEntities(html);
-  const hasRecipe = lineRecipeId(decodedHtml) !== null;
-  const missing = hasRecipe && recipeMissing;
-  const { html: linkedHtml, recipeHref } = useMemo(
-    () => displayHtml(sanitizeHtml(autoLinkUrls(missing ? unlinkLine(decodedHtml) : decodedHtml))),
-    [decodedHtml, missing],
-  );
+  const recipes = useMemo(() => lineRecipes(html), [html]);
+  const missingKey = recipes.filter(r => missingRecipeIds?.includes(r.id)).map(r => r.id).join(' ');
+  const { html: linkedHtml, hrefs } = useMemo(() => {
+    const missing = missingKey ? missingKey.split(' ') : [];
+    const shown = missing.reduce((h, id) => unlinkLine(h, id), decodedHtml);
+    return displayHtml(sanitizeHtml(autoLinkUrls(shown)));
+  }, [decodedHtml, missingKey]);
+  const entries = recipes.map(r => {
+    const missing = missingKey.split(' ').includes(r.id);
+    return { ...r, missing, href: missing ? null : recipeUrls?.[r.id] || hrefs.get(r.id) || null };
+  });
+  const hasRecipe = entries.length > 0;
+  const allMissing = hasRecipe && entries.every(e => e.missing);
   const textRef = useRef<HTMLSpanElement>(null);
   const recipeMenuRef = useRef<HTMLDivElement>(null);
   const recipeButtonRef = useRef<HTMLButtonElement>(null);
-  const [recipeMenu, setRecipeMenu] = useState<{ anchor: { left: number; right: number; top: number; bottom: number }; href: string | null } | null>(null);
+  const [recipeMenu, setRecipeMenu] = useState<{ anchor: { left: number; right: number; top: number; bottom: number } } | null>(null);
   const [recipeMenuSize, setRecipeMenuSize] = useState(RECIPE_MENU_SIZE);
 
   const openRecipeMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
-    const href = missing ? null : recipeUrl || recipeHref;
-    setRecipeMenu(m => (m ? null : { anchor: { left, right, top, bottom }, href }));
+    setRecipeMenu(m => (m ? null : { anchor: { left, right, top, bottom } }));
   };
+
+  // One recipe's menu rows; named rows tell same-labelled items of several recipes apart.
+  const recipeMenuItems = (e: typeof entries[number], named: boolean) => (
+    <>
+      {e.missing && (
+        <p className="px-3 py-2 text-gray-400 dark:text-gray-500">Not in Mealie</p>
+      )}
+      {e.href && (
+        <a
+          role="menuitem"
+          href={e.href}
+          target="_blank"
+          rel="noopener"
+          aria-label={named ? `Open ${e.name} in Mealie` : undefined}
+          onClick={() => setRecipeMenu(null)}
+          className="block px-3 py-2 [-webkit-touch-callout:none] text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+        >
+          Open in Mealie
+        </a>
+      )}
+      {onUnlinkRecipe && (
+        <button
+          type="button"
+          role="menuitem"
+          aria-label={named ? `Unlink ${e.name}` : undefined}
+          onClick={() => { setRecipeMenu(null); onUnlinkRecipe(e.id); }}
+          className="w-full text-left px-3 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+        >
+          Unlink
+        </button>
+      )}
+    </>
+  );
 
   // Re-places the menu with its real size once it has rendered.
   useLayoutEffect(() => {
@@ -273,11 +317,11 @@ export function MealItem({
           <button
             type="button"
             ref={recipeButtonRef}
-            aria-label={missing ? 'Recipe not in Mealie' : 'Recipe link'}
+            aria-label={entries.length > 1 ? 'Recipe links' : allMissing ? 'Recipe not in Mealie' : 'Recipe link'}
             aria-haspopup="menu"
             aria-expanded={recipeMenu !== null}
             onClick={openRecipeMenu}
-            className={`shrink-0 ${showItemizedColumn ? "" : "mr-1.5"} ${missing ? 'opacity-40' : ''} text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 ${compact ? '' : 'mt-0.5'} ${showHeader && showItemizedColumn ? 'mt-4' : ''}`}
+            className={`shrink-0 ${showItemizedColumn ? "" : "mr-1.5"} ${allMissing ? 'opacity-40' : ''} text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 ${compact ? '' : 'mt-0.5'} ${showHeader && showItemizedColumn ? 'mt-4' : ''}`}
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
@@ -301,37 +345,20 @@ export function MealItem({
             ref={recipeMenuRef}
             role="menu"
             style={{ position: 'fixed', top: recipeMenuSpot?.top, left: recipeMenuSpot?.left }}
-            className="z-60 glass-menu rounded-md py-1 min-w-[160px] text-sm shadow-lg"
+            className="z-60 glass-menu rounded-md py-1 min-w-[160px] max-w-[min(18rem,calc(100vw-16px))] text-sm shadow-lg"
             // Portal events still bubble through the React tree to the swipe/drag handlers.
             onClick={e => e.stopPropagation()}
             onTouchStart={e => e.stopPropagation()}
             onMouseDown={e => e.stopPropagation()}
           >
-            {missing && (
-              <p className="px-3 py-2 text-gray-400 dark:text-gray-500">Not in Mealie</p>
-            )}
-            {recipeMenu.href && (
-              <a
-                role="menuitem"
-                href={recipeMenu.href}
-                target="_blank"
-                rel="noopener"
-                onClick={() => setRecipeMenu(null)}
-                className="block px-3 py-2 [-webkit-touch-callout:none] text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-              >
-                Open in Mealie
-              </a>
-            )}
-            {onUnlinkRecipe && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => { setRecipeMenu(null); onUnlinkRecipe(); }}
-                className="w-full text-left px-3 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-              >
-                Unlink
-              </button>
-            )}
+            {entries.length === 1
+              ? recipeMenuItems(entries[0], false)
+              : entries.map(e => (
+                <div key={e.id} role="group" aria-label={e.name} className="border-t first:border-t-0 border-gray-200 dark:border-gray-700">
+                  <p className="px-3 pt-2 pb-1 text-xs font-semibold text-gray-500 dark:text-gray-400 truncate">{e.name}</p>
+                  {recipeMenuItems(e, true)}
+                </div>
+              ))}
           </div>,
           document.body
         )}

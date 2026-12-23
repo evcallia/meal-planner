@@ -35,6 +35,7 @@ const TODAY = new Date(2026, 11, 19, 12)
 const notes: Record<string, { notes: string; items: { line_index: number; itemized: boolean }[] }> = {
   [dateStr(TODAY, 0)]: { notes: `Leftovers<div>${link(1)}</div>`, items: [] },
   [dateStr(TODAY, 2)]: { notes: `${link(0)}<div>${link(1)}</div>`, items: [{ line_index: 0, itemized: true }] },
+  [dateStr(TODAY, 4)]: { notes: `Soup<div>${link(0)} + ${link(1)}</div>`, items: [{ line_index: 1, itemized: true }] },
 }
 
 function daysBetween(start: string, end: string): DayData[] {
@@ -188,5 +189,50 @@ describe('ItemizeFromMeals', () => {
     renderPicker()
     expect(screen.getByText(/needs a connection/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  })
+
+  describe('a line with two recipes', () => {
+    const line = () => within(within(dayGroup(4)).getByRole('group', { name: 'Chicken Curry + Tacos' }))
+
+    it('lists each recipe as its own checkbox under the line, each with the itemized indicator', async () => {
+      renderPicker()
+      await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+      expect(line().getByText('Chicken Curry + Tacos')).toBeInTheDocument()
+      const curry = line().getByRole('checkbox', { name: 'Chicken Curry' })
+      const tacos = line().getByRole('checkbox', { name: 'Tacos' })
+      expect(curry).toBeEnabled()
+      expect(tacos).toBeEnabled()
+      expect(line().getAllByText('Itemized')).toHaveLength(2)
+
+      fireEvent.click(tacos)
+      expect(tacos).toBeChecked()
+      expect(curry).not.toBeChecked()
+      expect(screen.getByText('1 selected')).toBeInTheDocument()
+    })
+
+    it('disables only the recipe no longer in Mealie', async () => {
+      renderPicker({ recipes: [recipes[0]] })
+      await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+      expect(line().getByRole('checkbox', { name: 'Chicken Curry' })).toBeEnabled()
+      expect(line().getByRole('checkbox', { name: 'Tacos' })).toBeDisabled()
+    })
+
+    it('itemizing both sends each recipe and marks the line once', async () => {
+      const { onAdded } = renderPicker()
+      await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+      fireEvent.click(line().getByRole('checkbox', { name: 'Chicken Curry' }))
+      fireEvent.click(line().getByRole('checkbox', { name: 'Tacos' }))
+      expect(screen.getByText('2 selected')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+      await waitFor(() => expect(screen.getAllByRole('region')).toHaveLength(2))
+      await screen.findByDisplayValue('Tortillas')
+      await screen.findByDisplayValue('Rice')
+      fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
+      await waitFor(() => expect(onAdded).toHaveBeenCalled())
+      const sent = mockItemize.mock.calls[0][0]
+      expect(sent.meals).toEqual([{ date: dateStr(TODAY, 4), line_index: 1 }])
+      expect(new Set(sent.items.map((i: { recipe_id: string }) => i.recipe_id))).toEqual(new Set(['a1', 'd4']))
+    })
   })
 })

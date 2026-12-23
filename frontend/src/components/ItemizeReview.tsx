@@ -84,7 +84,9 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
     name: l.text.trim(), recipe_id: sel.recipeId, recipe_name: sel.name,
     ...(l.label ? { category: l.label } : {}),
   })));
-  const meals = loaded.flatMap(({ sel }) => (sel.meal ? [sel.meal] : []));
+  // One entry per meal line, though several of its recipes may be selected.
+  const meals = loaded.flatMap(({ sel }) => (sel.meal ? [sel.meal] : []))
+    .filter((m, i, all) => all.findIndex(o => o.date === m.date && o.line_index === m.line_index) === i);
   const count = items.length;
 
   const add = async () => {

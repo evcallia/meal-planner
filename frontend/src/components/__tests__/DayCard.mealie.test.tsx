@@ -154,6 +154,65 @@ describe.each([false, true])('DayCard Mealie linking (compact=%s)', (compactView
   })
 })
 
+describe.each([false, true])('DayCard with several recipes on a line (compact=%s)', (compactView) => {
+  const salmon = { id: 's1', slug: 'salmon', name: 'Salmon' }
+  const all = [...recipes, salmon]
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('links a second recipe typed after the first and keeps the first', () => {
+    const onNotesChange = vi.fn()
+    render(
+      <DayCard
+        day={day(`${linkHtml(salmon, URL)} + t`)}
+        isToday={false}
+        onNotesChange={onNotesChange}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: true, recipes: all, publicUrl: URL }}
+      />
+    )
+    const editor = openEditor('Salmon')
+    typeAtEnd(editor, editor.lastChild as Text, ' + tac')
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Tacos' }))
+    fireEvent.blur(editor)
+    expect(onNotesChange).toHaveBeenLastCalledWith(`${linkHtml(salmon, URL)} + ${linkHtml(recipes[1], URL)}`)
+  })
+
+  it('Unlink of one of two recipes keeps the other link and the text', () => {
+    const onNotesChange = vi.fn()
+    render(
+      <DayCard
+        day={day(`Pizza<div>${linkHtml(salmon, URL)} &amp; ${linkHtml(recipes[1], URL)}</div>`)}
+        isToday={false}
+        onNotesChange={onNotesChange}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: false, recipes: all, publicUrl: URL }}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe links' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink Salmon' }))
+    expect(onNotesChange).toHaveBeenCalledWith(`Pizza<div>Salmon &amp; ${linkHtml(recipes[1], URL)}</div>`)
+    expect(screen.getByRole('button', { name: 'Recipe link' })).toBeInTheDocument()
+  })
+
+  it('a missing recipe on a two-recipe line is flagged in the menu only for that recipe', () => {
+    render(
+      <DayCard
+        day={day(`${linkHtml(salmon, URL)} + ${linkHtml(recipes[1], URL)}`)}
+        isToday={false}
+        onNotesChange={vi.fn()}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: false, recipes, publicUrl: URL }}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe links' }))
+    expect(screen.getByRole('group', { name: 'Salmon' })).toHaveTextContent('Not in Mealie')
+    expect(screen.getByRole('group', { name: 'Tacos' })).not.toHaveTextContent('Not in Mealie')
+  })
+})
+
 describe('DayCard suggestions from the cached recipe list', () => {
   function Harness() {
     const m = useMealie(true, true)

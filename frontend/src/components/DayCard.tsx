@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { DayData } from '../types';
 import type { MealieRecipe } from '../api/client';
-import { linkHtml, lineRecipeId, recipeMissing, recipeUrl, unlinkLine } from '../utils/mealieLink';
+import { linkHtml, lineRecipeIds, recipeMissing, recipeUrl, unlinkLine } from '../utils/mealieLink';
 import { matchRecipes } from './RecipeSuggestions';
 import { MealItem } from './MealItem';
 import { decodeHtmlEntities } from '../utils/html';
@@ -185,17 +185,21 @@ export function DayCard({
   const mealiePublicUrl = mealie?.publicUrl ?? '';
   const linkRecipe = useCallback((r: MealieRecipe) => linkHtml(r, mealiePublicUrl), [mealiePublicUrl]);
 
-  // Current Mealie URL for a linked line, when the recipe is in the synced list.
-  const recipeUrlFor = (line: string): string | undefined => {
-    const id = lineRecipeId(line);
-    const r = id ? mealieRecipes?.find(x => x.id === id) : undefined;
-    return (r && recipeUrl(r, mealiePublicUrl)) || undefined;
+  // Current Mealie URLs of a line's recipes that are in the synced list.
+  const recipeUrlsFor = (line: string): Record<string, string | undefined> => {
+    const urls: Record<string, string | undefined> = {};
+    for (const id of lineRecipeIds(line)) {
+      const r = mealieRecipes?.find(x => x.id === id);
+      urls[id] = (r && recipeUrl(r, mealiePublicUrl)) || undefined;
+    }
+    return urls;
   };
+  const missingRecipeIdsFor = (line: string) => lineRecipeIds(line).filter(id => recipeMissing(id, mealieRecipes));
 
   // Works on the stored HTML: rejoining the decoded lines would turn escaped text into markup.
-  const unlinkMealLine = (index: number) => {
+  const unlinkMealRecipe = (index: number, id: string) => {
     const stored = day.meal_note?.notes ?? '';
-    const next = joinHtmlLines(splitHtmlLines(stored).map((l, i) => (i === index ? unlinkLine(l) : l)));
+    const next = joinHtmlLines(splitHtmlLines(stored).map((l, i) => (i === index ? unlinkLine(l, id) : l)));
     if (next === stored) return;
     setNotes(normalizeNotes(next));
     onNotesChange(next);
@@ -647,9 +651,9 @@ export function DayCard({
                                 showItemizedColumn={false}
                                 compact={true}
                                 dragHandleMouseDown={getMealHandleMouseDown(i)}
-                                recipeUrl={recipeUrlFor(line)}
-                                onUnlinkRecipe={() => unlinkMealLine(i)}
-                                recipeMissing={recipeMissing(lineRecipeId(line), mealieRecipes)}
+                                recipeUrls={recipeUrlsFor(line)}
+                                onUnlinkRecipe={id => unlinkMealRecipe(i, id)}
+                                missingRecipeIds={missingRecipeIdsFor(line)}
                               />
                             </div>
                           </div>
@@ -858,9 +862,9 @@ export function DayCard({
                           showHeader={i === 0}
                           showItemizedColumn={showItemizedColumn}
                           dragHandleMouseDown={getMealHandleMouseDown(i)}
-                          recipeUrl={recipeUrlFor(line)}
-                          onUnlinkRecipe={() => unlinkMealLine(i)}
-                          recipeMissing={recipeMissing(lineRecipeId(line), mealieRecipes)}
+                          recipeUrls={recipeUrlsFor(line)}
+                          onUnlinkRecipe={id => unlinkMealRecipe(i, id)}
+                          missingRecipeIds={missingRecipeIdsFor(line)}
                         />
                         {showInsertAfter && <div className="h-0.5 bg-blue-500 rounded-sm" />}
                       </div>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { linkHtml, lineRecipeId, recipeMissing, unlinkLine } from '../mealieLink';
+import { linkHtml, lineRecipeIds, lineRecipes, recipeMissing, splitSeparator, unlinkLine } from '../mealieLink';
 
 const recipe = { id: 'abc-123', slug: 'pad-thai', name: 'Pad Thai' };
 
@@ -17,12 +17,12 @@ describe('mealieLink', () => {
   });
 
   it('round-trips the recipe id', () => {
-    expect(lineRecipeId(`dinner: ${linkHtml(recipe, 'https://m.example')}`)).toBe('abc-123');
+    expect(lineRecipeIds(`dinner: ${linkHtml(recipe, 'https://m.example')}`)).toEqual(['abc-123']);
   });
 
   it('returns null for plain text and ordinary links', () => {
-    expect(lineRecipeId('just pasta')).toBeNull();
-    expect(lineRecipeId('<a href="https://x.example">pasta</a>')).toBeNull();
+    expect(lineRecipeIds('just pasta')).toEqual([]);
+    expect(lineRecipeIds('<a href="https://x.example">pasta</a>')).toEqual([]);
   });
 
   it('unlinks to the anchor text and keeps other markup', () => {
@@ -37,12 +37,12 @@ describe('mealieLink', () => {
 
   it('reads the id from the class, not the slug', () => {
     const html = linkHtml({ id: 'abc', slug: 'mr-bean-pasta', name: 'Bean' }, 'https://m.example');
-    expect(lineRecipeId(html)).toBe('abc');
+    expect(lineRecipeIds(html)).toEqual(['abc']);
   });
 
   it('only counts the marker as a whole class token', () => {
-    expect(lineRecipeId('<a href="x" class="not-mealie-recipe mr-1">x</a>')).toBeNull();
-    expect(lineRecipeId('<a href="x" class="mealie-recipe-x mr-1">x</a>')).toBeNull();
+    expect(lineRecipeIds('<a href="x" class="not-mealie-recipe mr-1">x</a>')).toEqual([]);
+    expect(lineRecipeIds('<a href="x" class="mealie-recipe-x mr-1">x</a>')).toEqual([]);
     expect(unlinkLine('<a class="not-mealie-recipe">x</a>')).toBe('<a class="not-mealie-recipe">x</a>');
   });
 
@@ -64,3 +64,44 @@ describe('mealieLink', () => {
     expect(recipeMissing(null, [recipe])).toBe(false);
   });
 });
+
+describe('mealieLink with several recipes on a line', () => {
+  const salmon = { id: 's1', slug: 'salmon', name: 'Salmon' };
+  const rice = { id: 'r2', slug: 'rice-pilaf', name: 'Rice & Pilaf' };
+  const line = `${linkHtml(salmon, 'https://m.example')} + ${linkHtml(rice, 'https://m.example')}`;
+
+  it('lists every recipe in order, once per id, with name and href', () => {
+    expect(lineRecipeIds(line)).toEqual(['s1', 'r2']);
+    expect(lineRecipes(`${line} ${linkHtml(salmon, '')}`)).toEqual([
+      { id: 's1', name: 'Salmon', href: 'https://m.example/g/home/r/salmon' },
+      { id: 'r2', name: 'Rice & Pilaf', href: 'https://m.example/g/home/r/rice-pilaf' },
+    ]);
+  });
+
+  it('skips recipe anchors without a usable id', () => {
+    expect(lineRecipeIds(`<a class="mealie-recipe">x</a> ${linkHtml(rice, '')}`)).toEqual(['r2']);
+  });
+
+  it('unlinks only the given recipe and keeps the separator', () => {
+    expect(unlinkLine(line, 's1')).toBe(`Salmon + ${linkHtml(rice, 'https://m.example')}`);
+    expect(unlinkLine(line, 'r2')).toBe(`${linkHtml(salmon, 'https://m.example')} + Rice &amp; Pilaf`);
+    expect(unlinkLine(line, 'zz')).toBe(line);
+    expect(unlinkLine(line)).toBe('Salmon + Rice &amp; Pilaf');
+  });
+
+  it.each([
+    [' + rice', ' + ', 'rice'],
+    [', rice', ', ', 'rice'],
+    [' & rice', ' & ', 'rice'],
+    [' / rice', ' / ', 'rice'],
+    [' and rice', ' and ', 'rice'],
+    [' With rice', ' With ', 'rice'],
+    ['\u00a0and\u00a0with rice', '\u00a0and\u00a0with ', 'rice'],
+    [' andouille', ' ', 'andouille'],
+    ['rice', '', 'rice'],
+    [' + ', ' + ', ''],
+  ])('splits %j into separator and query', (text, separator, query) => {
+    expect(splitSeparator(text)).toEqual({ separator, query });
+  });
+});
+

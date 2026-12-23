@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { MealItem } from '../MealItem'
 import { linkHtml } from '../../utils/mealieLink'
 
@@ -39,12 +39,13 @@ describe('MealItem recipe link', () => {
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink' }))
     expect(onUnlinkRecipe).toHaveBeenCalledTimes(1)
+    expect(onUnlinkRecipe).toHaveBeenCalledWith('d4')
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
   it('a recipe no longer in Mealie shows as unlinked text with only Unlink', () => {
     const onUnlinkRecipe = vi.fn()
-    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} recipeMissing onUnlinkRecipe={onUnlinkRecipe} />)
+    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} missingRecipeIds={['d4']} onUnlinkRecipe={onUnlinkRecipe} />)
     expect(screen.queryByRole('button', { name: 'Recipe link' })).toBeNull()
     expect(screen.getByText('Tacos').closest('a')).toBeNull()
     fireEvent.click(screen.getByText('Tacos'))
@@ -94,7 +95,7 @@ describe('MealItem recipe link', () => {
   })
 
   it('prefers the given recipe URL for Open in Mealie', () => {
-    render(<MealItem {...props} html={linkHtml(tacos, '')} recipeUrl="https://m.example/g/home/r/tacos" />)
+    render(<MealItem {...props} html={linkHtml(tacos, '')} recipeUrls={{ d4: 'https://m.example/g/home/r/tacos' }} />)
     fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
     expect(screen.getByRole('menuitem', { name: 'Open in Mealie' })).toHaveAttribute('href', 'https://m.example/g/home/r/tacos')
   })
@@ -157,6 +158,64 @@ describe('MealItem recipe link', () => {
     } finally {
       Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined })
     }
+  })
+
+  describe('with two recipes on the line', () => {
+    const salmon = { id: 's1', slug: 'salmon', name: 'Salmon' }
+    const line = `${linkHtml(salmon, 'https://mealie.example')} + ${linkHtml(tacos, 'https://mealie.example')}`
+
+    it('shows one indicator whose menu opens and unlinks each recipe', () => {
+      const onUnlinkRecipe = vi.fn()
+      render(<MealItem {...props} html={line} onUnlinkRecipe={onUnlinkRecipe} />)
+      expect(screen.getAllByRole('button', { name: /^Recipe/ })).toHaveLength(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Recipe links' }))
+
+      const first = screen.getByRole('group', { name: 'Salmon' })
+      const second = screen.getByRole('group', { name: 'Tacos' })
+      expect(within(first).getByRole('menuitem', { name: 'Open Salmon in Mealie' }))
+        .toHaveAttribute('href', 'https://mealie.example/g/home/r/salmon')
+      expect(within(second).getByRole('menuitem', { name: 'Open Tacos in Mealie' }))
+        .toHaveAttribute('href', 'https://mealie.example/g/home/r/tacos')
+
+      fireEvent.click(within(second).getByRole('menuitem', { name: 'Unlink Tacos' }))
+      expect(onUnlinkRecipe).toHaveBeenCalledWith('d4')
+      expect(screen.queryByRole('menu')).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Recipe links' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink Salmon' }))
+      expect(onUnlinkRecipe).toHaveBeenLastCalledWith('s1')
+      expect(props.onTextClick).not.toHaveBeenCalled()
+    })
+
+    it('marks only the missing recipe as not in Mealie and keeps its Unlink', () => {
+      const onUnlinkRecipe = vi.fn()
+      const { container } = render(
+        <MealItem {...props} html={line} missingRecipeIds={['s1']} onUnlinkRecipe={onUnlinkRecipe}
+          recipeUrls={{ d4: 'https://m.example/g/home/r/tacos' }} />
+      )
+      expect(container.querySelectorAll('.mealie-recipe')).toHaveLength(1)
+      expect(container.querySelector('.mealie-recipe')).toHaveTextContent('Tacos')
+      const button = screen.getByRole('button', { name: 'Recipe links' })
+      expect(button.className).not.toContain('opacity-40')
+      fireEvent.click(button)
+
+      const gone = screen.getByRole('group', { name: 'Salmon' })
+      expect(gone).toHaveTextContent('Not in Mealie')
+      expect(within(gone).queryByRole('menuitem', { name: /Open/ })).toBeNull()
+      const kept = screen.getByRole('group', { name: 'Tacos' })
+      expect(kept).not.toHaveTextContent('Not in Mealie')
+      expect(within(kept).getByRole('menuitem', { name: 'Open Tacos in Mealie' }))
+        .toHaveAttribute('href', 'https://m.example/g/home/r/tacos')
+
+      fireEvent.click(within(gone).getByRole('menuitem', { name: 'Unlink Salmon' }))
+      expect(onUnlinkRecipe).toHaveBeenCalledWith('s1')
+    })
+
+    it('renders both recipe names as spans, not links', () => {
+      const { container } = render(<MealItem {...props} html={line} />)
+      expect(container.querySelector('a[href]')).toBeNull()
+      expect(Array.from(container.querySelectorAll('span.mealie-recipe')).map(s => s.textContent)).toEqual(['Salmon', 'Tacos'])
+    })
   })
 
   it('touchcancel mid-swipe resets the offset', () => {
