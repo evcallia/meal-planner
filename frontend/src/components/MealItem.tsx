@@ -30,6 +30,22 @@ const SWIPE_THRESHOLD = 50;
 const RECIPE_MENU_SIZE = { width: 160, height: 88 };
 const SWIPE_MAX = 80;
 
+// Swaps the Mealie recipe anchor for a span so a tap edits and a long-press drags.
+function displayHtml(html: string): { html: string; recipeHref: string | null } {
+  if (!html.includes('mealie-recipe')) return { html, recipeHref: null };
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  let recipeHref: string | null = null;
+  tpl.content.querySelectorAll('a.mealie-recipe').forEach(a => {
+    recipeHref ??= a.getAttribute('href');
+    const span = document.createElement('span');
+    span.className = a.className;
+    span.append(...Array.from(a.childNodes));
+    a.replaceWith(span);
+  });
+  return { html: tpl.innerHTML, recipeHref };
+}
+
 export function MealItem({
   html,
   itemized,
@@ -49,7 +65,7 @@ export function MealItem({
   const decodedHtml = decodeHtmlEntities(html);
   const hasRecipe = lineRecipeId(decodedHtml) !== null;
   const missing = hasRecipe && recipeMissing;
-  const linkedHtml = sanitizeHtml(autoLinkUrls(missing ? unlinkLine(decodedHtml) : decodedHtml));
+  const { html: linkedHtml, recipeHref } = displayHtml(sanitizeHtml(autoLinkUrls(missing ? unlinkLine(decodedHtml) : decodedHtml)));
   const textRef = useRef<HTMLSpanElement>(null);
   const recipeMenuRef = useRef<HTMLDivElement>(null);
   const recipeButtonRef = useRef<HTMLButtonElement>(null);
@@ -59,7 +75,7 @@ export function MealItem({
   const openRecipeMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
-    const href = missing ? null : recipeUrl || textRef.current?.querySelector('a.mealie-recipe[href]')?.getAttribute('href') || null;
+    const href = missing ? null : recipeUrl || recipeHref;
     setRecipeMenu(m => (m ? null : { anchor: { left, right, top, bottom }, href }));
   };
 
@@ -177,6 +193,15 @@ export function MealItem({
     }
   }, [swipeOffset]);
 
+  const handleTouchCancel = useCallback(() => {
+    if (touchStartRef.current.timeout) {
+      clearTimeout(touchStartRef.current.timeout);
+      touchStartRef.current.timeout = null;
+    }
+    swipeModeRef.current = false;
+    setSwipeOffset(isSwipeRevealed ? SWIPE_MAX : 0);
+  }, [isSwipeRevealed]);
+
   const handleSwipeDelete = useCallback(() => {
     setSwipeOffset(0);
     setIsSwipeRevealed(false);
@@ -203,6 +228,7 @@ export function MealItem({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
         className={`group flex items-start ${compact ? 'py-0.5' : 'py-1.5'} ${showItemizedColumn ? 'gap-3' : ''} ${bgClass}`}
         style={{
           transform: swipeOffset > 0 ? `translateX(-${swipeOffset}px)` : undefined,
@@ -264,7 +290,7 @@ export function MealItem({
             }
           }}
           data-meal-target={mealTargetDate}
-          className={`text-gray-800 dark:text-gray-200 leading-snug cursor-text flex-1 min-w-0 wrap-break-word overflow-wrap-anywhere ${showHeader && showItemizedColumn ? 'mt-4' : ''} [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:break-all [&_p]:m-0`}
+          className={`text-gray-800 dark:text-gray-200 leading-snug cursor-text flex-1 min-w-0 wrap-break-word overflow-wrap-anywhere ${showHeader && showItemizedColumn ? 'mt-4' : ''} [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:break-all [&_.mealie-recipe]:text-blue-600 dark:[&_.mealie-recipe]:text-blue-400 [&_p]:m-0`}
           dangerouslySetInnerHTML={{ __html: linkedHtml }}
         />
         {recipeMenu && createPortal(
@@ -288,7 +314,7 @@ export function MealItem({
                 target="_blank"
                 rel="noopener"
                 onClick={() => setRecipeMenu(null)}
-                className="block px-3 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                className="block px-3 py-2 [-webkit-touch-callout:none] text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
               >
                 Open in Mealie
               </a>

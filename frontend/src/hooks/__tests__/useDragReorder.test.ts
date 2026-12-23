@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
 import { useDragReorder, computeShiftTransform, type DragReorderState } from '../useDragReorder';
 import { useRef } from 'react';
 
@@ -111,5 +111,57 @@ describe('useDragReorder', () => {
 
     const handler = result.current.getHandleMouseDown(0);
     expect(typeof handler).toBe('function');
+  });
+});
+
+describe('useDragReorder touchcancel', () => {
+  afterEach(() => { vi.useRealTimers(); document.body.innerHTML = ''; });
+
+  const setup = () => {
+    const container = document.createElement('div');
+    for (let i = 0; i < 3; i++) {
+      const el = document.createElement('div');
+      el.setAttribute('data-drag-index', String(i));
+      container.appendChild(el);
+    }
+    document.body.appendChild(container);
+    const onReorder = vi.fn();
+    const onDragEnd = vi.fn();
+    const hook = renderHook(() => {
+      const ref = useRef<HTMLElement | null>(container);
+      return useDragReorder({ itemCount: 3, onReorder, containerRef: ref, onDragEnd });
+    });
+    const touchStart = { touches: [{ clientX: 0, clientY: 0 }] } as unknown as React.TouchEvent;
+    return { hook, onReorder, onDragEnd, touchStart };
+  };
+
+  it('clears the long-press timer so no drag begins', () => {
+    vi.useFakeTimers();
+    const { hook, touchStart } = setup();
+    const h = hook.result.current.getDragHandlers(0);
+    h.onTouchStart(touchStart);
+    h.onTouchCancel();
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(hook.result.current.dragState.isDragging).toBe(false);
+  });
+
+  it('aborts a drag without reordering and unblocks scrolling', () => {
+    vi.useFakeTimers();
+    const { hook, onReorder, onDragEnd, touchStart } = setup();
+    const h = hook.result.current.getDragHandlers(0);
+    h.onTouchStart(touchStart);
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(hook.result.current.dragState.isDragging).toBe(true);
+    expect(document.querySelectorAll('[data-drag-index]').length).toBe(4);
+
+    act(() => { h.onTouchCancel(); });
+    expect(hook.result.current.dragState.isDragging).toBe(false);
+    expect(onReorder).not.toHaveBeenCalled();
+    expect(onDragEnd).toHaveBeenCalledTimes(1);
+    expect(document.querySelectorAll('[data-drag-index]').length).toBe(3);
+
+    const ev = new Event('touchmove', { cancelable: true });
+    document.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
   });
 });

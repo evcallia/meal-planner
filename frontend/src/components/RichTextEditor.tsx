@@ -287,7 +287,7 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
         }}
         data-placeholder={placeholder}
         className="min-h-[80px] outline-hidden text-gray-800 dark:text-gray-200
-          [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline
+          [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a.mealie-recipe]:[-webkit-touch-callout:none]
           empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 dark:empty:before:text-gray-500 empty:before:italic"
       />
       {matches.length > 0 && editorRef.current && (

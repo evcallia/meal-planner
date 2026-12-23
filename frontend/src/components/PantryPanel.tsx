@@ -757,6 +757,11 @@ function PantryItemRow({ item, onUpdate, onAdjustQuantity, onDelete, dragHandler
           }
           dragHandlers?.onTouchMove(e);
         }}
+        onTouchCancel={() => {
+          dragHandlers?.onTouchCancel();
+          swipeModeRef.current = false;
+          setSwipeOffset(isSwipeRevealed ? SWIPE_MAX : 0);
+        }}
         onTouchEnd={() => {
           dragHandlers?.onTouchEnd();
           if (swipeModeRef.current) {

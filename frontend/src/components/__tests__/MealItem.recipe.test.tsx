@@ -106,52 +106,27 @@ describe('MealItem recipe link', () => {
     expect(screen.getByRole('menuitem', { name: 'Unlink' })).toBeInTheDocument()
   })
 
-  it('clicking the linked text with a URL behaves as a link, not an edit', () => {
-    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} />)
-    // Stops the test DOM from actually navigating.
-    const block = (e: Event) => e.preventDefault()
-    document.addEventListener('click', block)
-    fireEvent.click(screen.getByText('Tacos'))
-    document.removeEventListener('click', block)
-    expect(props.onTextClick).not.toHaveBeenCalled()
-  })
-
-  it('clicking linked text with no URL edits the line', () => {
-    render(<MealItem {...props} html={linkHtml(tacos, '')} />)
+  it('renders the recipe name as plain text that edits on tap', () => {
+    const { container } = render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} />)
+    expect(container.querySelector('a.mealie-recipe')).toBeNull()
+    expect(container.querySelector('a[href]')).toBeNull()
     fireEvent.click(screen.getByText('Tacos'))
     expect(props.onTextClick).toHaveBeenCalledTimes(1)
   })
 
-  it.each([
-    ['left edge', 0, '8px'],
-    ['right edge', 414, `${430 - 160 - 8}px`],
-  ])('keeps the menu inside the viewport at the %s', (_edge, left, expected) => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 430 })
-    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={vi.fn()} />)
-    const button = screen.getByRole('button', { name: 'Recipe link' })
-    button.getBoundingClientRect = () => ({ left, right: left + 16, top: 100, bottom: 116, width: 16, height: 16, x: left, y: 100, toJSON: () => ({}) })
-    fireEvent.click(button)
-    expect(screen.getByRole('menu').style.left).toBe(expected)
-  })
-
-  it.each(['resize', 'orientationchange'])('closes the menu on %s', (type) => {
-    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={vi.fn()} />)
+  it('menu still opens the recipe from the stored anchor href', () => {
+    render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} />)
     fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
-    fireEvent(window, new Event(type))
-    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('menuitem', { name: 'Open in Mealie' })).toHaveAttribute('href', 'https://mealie.example/g/home/r/tacos')
   })
 
-  it('clamps to the visual viewport when it is narrower than the window', () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 430 })
-    Object.defineProperty(window, 'visualViewport', { configurable: true, value: { width: 390, height: 700 } })
-    try {
-      render(<MealItem {...props} html={linkHtml(tacos, 'https://mealie.example')} onUnlinkRecipe={vi.fn()} />)
-      const button = screen.getByRole('button', { name: 'Recipe link' })
-      button.getBoundingClientRect = () => ({ left: 414, right: 430, top: 100, bottom: 116, width: 16, height: 16, x: 414, y: 100, toJSON: () => ({}) })
-      fireEvent.click(button)
-      expect(screen.getByRole('menu').style.left).toBe(`${390 - 160 - 8}px`)
-    } finally {
-      Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined })
-    }
+  it('touchcancel mid-swipe resets the offset', () => {
+    const { container } = render(<MealItem {...props} onDelete={vi.fn()} html="Tacos" />)
+    const row = container.querySelector('.group') as HTMLElement
+    fireEvent.touchStart(row, { touches: [{ clientX: 200, clientY: 10 }] })
+    fireEvent.touchMove(row, { touches: [{ clientX: 120, clientY: 10 }] })
+    expect(row.style.transform).toContain('translateX')
+    fireEvent.touchCancel(row)
+    expect(row.style.transform).toBe('')
   })
 })
