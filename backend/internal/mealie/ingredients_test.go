@@ -65,7 +65,8 @@ func TestIngredientLinesParsedQuantities(t *testing.T) {
 	}{
 		{"no unit", parsed(2, nil, "apples"), Line{Text: "Apples", Quantity: 2}},
 		{"count unit by name", parsed(2, &Unit{Name: "can"}, "tomatoes"), Line{Text: "Tomatoes", Quantity: 2}},
-		{"count unit plural, any case", parsed(3, &Unit{Name: "x", PluralName: "Cloves"}, "garlic"), Line{Text: "Garlic", Quantity: 3}},
+		{"count unit plural, any case", parsed(3, &Unit{Name: "x", PluralName: "Heads"}, "garlic"), Line{Text: "Garlic", Quantity: 3}},
+		{"clove is part of an item", parsed(3, &Unit{Name: "clove", PluralName: "cloves"}, "garlic"), Line{Text: "Garlic"}},
 		{"count unit by abbreviation", parsed(1, &Unit{Name: "packet-ish", Abbreviation: "Pkg."}, "yeast"), Line{Text: "Yeast", Quantity: 1}},
 		{"count unit by alias", parsed(2, &Unit{Name: "tin", Aliases: []Alias{{Name: "cans"}}}, "beans"), Line{Text: "Beans", Quantity: 2}},
 		{"irregular plural", parsed(2, &Unit{PluralName: "loaves"}, "bread"), Line{Text: "Bread", Quantity: 2}},
@@ -251,13 +252,13 @@ func TestExpandNestedDepthFirstWithLabels(t *testing.T) {
 func TestExpandParsesSubrecipeLines(t *testing.T) {
 	f := newFakeRecipes(
 		recipe("a", RawIngredient{Note: "Lettuce"}, ref("b", "Dressing")),
-		recipe("b", parsed(2, &Unit{Name: "clove"}, "garlic"), parsed(0.25, &Unit{Name: "cup"}, "olive oil"), RawIngredient{Note: "Salt"}),
+		recipe("b", parsed(2, &Unit{Name: "head"}, "garlic"), parsed(3, &Unit{Name: "cloves"}, "shallot"), parsed(0.25, &Unit{Name: "cup"}, "olive oil"), RawIngredient{Note: "Salt"}),
 	)
 	got, err := ExpandIngredients(context.Background(), f.fetch, "a-slug")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Line{{Text: "Garlic", Quantity: 2}, {Text: "Olive oil"}, {Text: "Salt"}}
+	want := []Line{{Text: "Garlic", Quantity: 2}, {Text: "Shallot"}, {Text: "Olive oil"}, {Text: "Salt"}}
 	if len(got.Subrecipes) != 1 || !reflect.DeepEqual(got.Subrecipes[0].Lines, want) {
 		t.Fatalf("subs = %+v", got.Subrecipes)
 	}

@@ -109,12 +109,13 @@ func IngredientLines(ings []RawIngredient) []Line {
 }
 
 // countUnits are units that name whole items to buy, singular and plural.
+// Clove and stalk are parts of an item (garlic, celery), so they carry no count.
 var countUnits = map[string]bool{}
 
 func init() {
 	for _, u := range []string{
-		"can", "jar", "head", "bunch", "package", "pkg", "clove", "bag", "box", "bottle",
-		"loaf", "container", "block", "stalk", "ear", "link", "fillet", "piece",
+		"can", "jar", "head", "bunch", "package", "pkg", "bag", "box", "bottle",
+		"loaf", "container", "block", "ear", "link", "fillet", "piece",
 	} {
 		countUnits[u] = true
 		countUnits[u+"s"] = true
