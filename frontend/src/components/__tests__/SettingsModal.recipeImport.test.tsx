@@ -67,16 +67,16 @@ describe('SettingsModal - Recipe imports notification toggle', () => {
 describe('SettingsModal - Import feature toggle', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('defaults featureImport to on', () => {
-    expect(DEFAULT_SETTINGS.featureImport).toBe(true);
+  it('defaults featureImport to off', () => {
+    expect(DEFAULT_SETTINGS.featureImport).toBe(false);
   });
 
   it('offers an Import toggle that writes featureImport', async () => {
     const onUpdate = renderModal(DEFAULT_SETTINGS);
     const toggle = screen.getByRole('switch', { name: /^Import/ });
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(toggle);
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ featureImport: false }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ featureImport: true }));
   });
 
   it('treats a missing key as on', () => {
@@ -88,6 +88,7 @@ describe('SettingsModal - Import feature toggle', () => {
   it('counts Import toward the at-least-one-tab rule', () => {
     renderModal({
       ...DEFAULT_SETTINGS,
+      featureImport: true,
       featureMeals: false, featurePantry: false, featureGrocery: false, featureTravel: false, featureLists: false,
     });
     expect(screen.getByRole('switch', { name: /^Import/ })).toBeDisabled();
@@ -120,8 +121,8 @@ describe('SettingsModal - Mealie recipes toggle', () => {
     return { onUpdate, onSyncMealie };
   }
 
-  it('defaults mealieRecipes to off', () => {
-    expect(DEFAULT_SETTINGS.mealieRecipes).toBe(false);
+  it('defaults mealieRecipes to on', () => {
+    expect(DEFAULT_SETTINGS.mealieRecipes).toBe(true);
   });
 
   it('is hidden when Mealie is unavailable', () => {
