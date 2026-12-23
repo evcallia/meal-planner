@@ -202,7 +202,7 @@ const POPOVER_MAX_WIDTH = 360;
  */
 function RecipeLine({ recipes, quantity, hidden }: { recipes: RecipeRef[]; quantity: string | null; hidden?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; maxWidth: number } | null>(null);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; maxWidth: number; maxHeight: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
 
@@ -212,11 +212,13 @@ function RecipeLine({ recipes, quantity, hidden }: { recipes: RecipeRef[]; quant
     // Viewport minus an 8px gutter each side; also the popover's max width.
     const width = Math.min(POPOVER_MAX_WIDTH, window.innerWidth - 16);
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const POPOVER_MAX = 280;
-    if (window.innerHeight - rect.bottom < POPOVER_MAX) {
-      setPos({ bottom: window.innerHeight - rect.top + 6, left, maxWidth: width });
+    // Opens on the side with more room, capped to that room (6px gap, 8px margin).
+    const below = window.innerHeight - rect.bottom;
+    const above = rect.top;
+    if (below >= above) {
+      setPos({ top: rect.bottom + 6, left, maxWidth: width, maxHeight: Math.max(0, below - 14) });
     } else {
-      setPos({ top: rect.bottom + 6, left, maxWidth: width });
+      setPos({ bottom: window.innerHeight - rect.top + 6, left, maxWidth: width, maxHeight: Math.max(0, above - 14) });
     }
   }, []);
 
@@ -265,8 +267,8 @@ function RecipeLine({ recipes, quantity, hidden }: { recipes: RecipeRef[]; quant
           ref={popRef}
           data-testid="recipe-popover"
           role="dialog"
-          style={{ position: 'fixed', top: pos.top, bottom: pos.bottom, left: pos.left, maxWidth: pos.maxWidth }}
-          className="z-60 glass-menu rounded-lg py-1 min-w-[180px] max-h-[60vh] overflow-y-auto shadow-lg"
+          style={{ position: 'fixed', top: pos.top, bottom: pos.bottom, left: pos.left, maxWidth: pos.maxWidth, maxHeight: `min(60vh, ${pos.maxHeight}px)` }}
+          className="z-60 glass-menu rounded-lg py-1 min-w-[180px] overflow-y-auto shadow-lg"
           onClick={e => e.stopPropagation()}
         >
           <div className="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">

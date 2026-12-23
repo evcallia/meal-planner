@@ -299,11 +299,11 @@ describe('ChecklistItemRow - recipe popover sizing', () => {
   const item: ChecklistItem = { ...baseItem, quantity: '2', recipes: [{ id: 'r1', title, count: 2 }] };
   const originalWidth = window.innerWidth;
 
-  function openAt(innerWidth: number, chipLeft: number) {
+  function openAt(innerWidth: number, chipLeft: number, chipTop = 100) {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth });
     render(<Harness item={item} />);
     const chip = screen.getByTestId('recipe-chip');
-    chip.getBoundingClientRect = () => ({ left: chipLeft, right: chipLeft + 100, top: 100, bottom: 120, width: 100, height: 20, x: chipLeft, y: 100, toJSON: () => ({}) });
+    chip.getBoundingClientRect = () => ({ left: chipLeft, right: chipLeft + 100, top: chipTop, bottom: chipTop + 20, width: 100, height: 20, x: chipLeft, y: chipTop, toJSON: () => ({}) });
     fireEvent.click(chip);
     return screen.getByTestId('recipe-popover');
   }
@@ -324,6 +324,18 @@ describe('ChecklistItemRow - recipe popover sizing', () => {
     expect(popover.style.maxWidth).toBe('304px');
     expect(popover.style.left).toBe('8px');
   });
+
+  it('opens below and caps its height to the room under the chip', () => {
+    const popover = openAt(390, 20, 100)
+    expect(popover.style.top).toBe('126px')
+    expect(popover.style.maxHeight).toBe(`min(60vh, ${window.innerHeight - 120 - 14}px)`)
+  })
+
+  it('opens above when there is more room there, capped to the room above', () => {
+    const popover = openAt(390, 20, window.innerHeight - 60)
+    expect(popover.style.bottom).toBe('66px')
+    expect(popover.style.maxHeight).toBe(`min(60vh, ${window.innerHeight - 60 - 14}px)`)
+  })
 
   it('caps the width on a wide viewport and keeps the right edge inside it', () => {
     const popover = openAt(1200, 1190);
