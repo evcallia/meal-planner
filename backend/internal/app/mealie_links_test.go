@@ -307,3 +307,34 @@ func TestItemizeNewRowDropsLinksOfRowDeletedBySync(t *testing.T) {
 		t.Errorf("lime refs = %v", got)
 	}
 }
+
+func TestItemizeRepeatedLinesCountEachOccurrence(t *testing.T) {
+	ta := newItemizeApp(t)
+	seedMealieRecipe(t, ta, "a1", "Pasta")
+	first := itemizeRecipes(t, ta, []map[string]any{
+		line("Red pepper", "a1", "Pasta"),
+		line("Red pepper", "a1", "Pasta"),
+	})
+	if got := refsOf(listedItem(t, ta, "Red pepper", false)); !sameRefs(got, []ref{{"mealie:a1", "Pasta", 2}}) {
+		t.Fatalf("first itemize refs = %v", got)
+	}
+
+	second := itemizeRecipes(t, ta, []map[string]any{
+		line("Red pepper", "a1", "Pasta"),
+		line("Red pepper", "a1", "Pasta"),
+	})
+	if got := refsOf(listedItem(t, ta, "Red pepper", false)); !sameRefs(got, []ref{{"mealie:a1", "Pasta", 4}}) {
+		t.Fatalf("second itemize refs = %v", got)
+	}
+
+	batch, _ := second.Obj()["batch"].(string)
+	ta.PATCH("/api/grocery/itemize/"+batch, map[string]any{"undone": true})
+	if got := refsOf(listedItem(t, ta, "Red pepper", false)); !sameRefs(got, []ref{{"mealie:a1", "Pasta", 2}}) {
+		t.Errorf("after undo = %v", got)
+	}
+	ta.PATCH("/api/grocery/itemize/"+batch, map[string]any{"undone": false})
+	if got := refsOf(listedItem(t, ta, "Red pepper", false)); !sameRefs(got, []ref{{"mealie:a1", "Pasta", 4}}) {
+		t.Errorf("after redo = %v", got)
+	}
+	_ = first
+}
