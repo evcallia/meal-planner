@@ -5,8 +5,10 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"mealplanner/internal/httpx"
@@ -61,6 +63,10 @@ func (a *App) handleMealieRecipes(w http.ResponseWriter, r *http.Request, _ *ses
 func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
 	id := r.PathValue("id")
 	ref := r.URL.Query().Get("ref") == "1"
+	if ref && !validRecipeKey(id) {
+		httpx.Detail(w, http.StatusBadRequest, "Invalid recipe id")
+		return
+	}
 	var row models.MealieRecipe
 	err := a.DB.First(&row, "id = ?", id).Error
 	key := row.Slug
@@ -79,7 +85,7 @@ func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ 
 		httpx.Detail(w, http.StatusNotFound, "Recipe not found")
 		return
 	} else if err != nil {
-		log.Printf("mealie: ingredients for %s failed: %v", key, err)
+		log.Printf("mealie: ingredients for %q failed: %v", key, err)
 		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
 		return
 	}
@@ -87,7 +93,7 @@ func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ 
 	subs := make([]map[string]any, 0, len(ings.Subrecipes))
 	for _, sub := range ings.Subrecipes {
 		if sub.Err != "" {
-			log.Printf("mealie: subrecipe %q of %s: %s", sub.ID, key, sub.Err)
+			log.Printf("mealie: subrecipe %q of %q: %s", sub.ID, key, sub.Err)
 		}
 		st, sl := splitLines(sub.Lines)
 		subs = append(subs, map[string]any{
@@ -96,6 +102,16 @@ func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ 
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"lines": texts, "labels": labels, "subrecipes": subs})
+}
+
+var recipeSlugRe = regexp.MustCompile(`^[a-z0-9-]{1,200}$`)
+
+// validRecipeKey accepts a UUID or a Mealie slug; it is sent to Mealie as a path segment.
+func validRecipeKey(s string) bool {
+	if _, err := uuid.Parse(s); err == nil {
+		return true
+	}
+	return recipeSlugRe.MatchString(s)
 }
 
 func splitLines(lines []mealie.Line) (texts, labels []string) {

@@ -17,7 +17,7 @@ const (
 )
 
 // Limits on following referenced recipes within one ExpandIngredients call;
-// past MaxSubrecipes one too_many entry stands for the rest.
+// past MaxSubrecipes one too_many entry marks that some were left out.
 const (
 	MaxSubrecipeDepth   = 3
 	MaxSubrecipeFetches = 25

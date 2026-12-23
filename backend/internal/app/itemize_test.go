@@ -573,6 +573,29 @@ func TestIngredientsRefAsksMealieForUnsyncedId(t *testing.T) {
 	}
 }
 
+func TestIngredientsRefRejectsBadIds(t *testing.T) {
+	ta := newTestApp(t)
+	f := &fakeMealie{}
+	enableMealie(t, ta, f)
+	// A raw ".." is cleaned by the router into a redirect before the handler runs.
+	if resp := ta.GET("/api/mealie/recipes/../ingredients?ref=1"); resp.Status == 200 {
+		t.Errorf("..: status = %d", resp.Status)
+	}
+	for _, id := range []string{"%2e%2e", "%2E%2E", "a.b", "Dressing", "a%20b", "a%2Fb", strings.Repeat("a", 201)} {
+		if resp := ta.GET("/api/mealie/recipes/" + id + "/ingredients?ref=1"); resp.Status != 400 {
+			t.Errorf("%q: status = %d", id, resp.Status)
+		}
+	}
+	if f.gotSlug != "" {
+		t.Errorf("Mealie called with %q", f.gotSlug)
+	}
+	for _, id := range []string{"0b6c1d2e-3f40-4a5b-8c6d-7e8f9a0b1c2d", "0B6C1D2E-3F40-4A5B-8C6D-7E8F9A0B1C2D", "dizzy-cook-dressing"} {
+		if resp := ta.GET("/api/mealie/recipes/" + id + "/ingredients?ref=1"); resp.Status != 200 {
+			t.Errorf("%q: status = %d", id, resp.Status)
+		}
+	}
+}
+
 func TestIngredientsRefMealie404Is404(t *testing.T) {
 	ta := newTestApp(t)
 	enableMealie(t, ta, &fakeMealie{ingErr: fmt.Errorf("x: %w", mealie.ErrNotFound)})

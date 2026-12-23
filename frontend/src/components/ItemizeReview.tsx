@@ -245,7 +245,7 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
                     <p className="py-1 text-sm text-gray-500 dark:text-gray-400">Nested too deeply to list</p>
                   )}
                   {g.error === 'too_many' && (
-                    <p className="py-1 text-sm text-gray-500 dark:text-gray-400">Too many linked recipes to list</p>
+                    <p className="py-1 text-sm text-gray-500 dark:text-gray-400">Some linked recipes not listed</p>
                   )}
                   {g.sub && !g.error && !g.loading && g.lines.length === 0 && !hasNested && (
                     <p className="py-1 text-sm text-gray-500 dark:text-gray-400">No ingredients.</p>
