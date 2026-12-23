@@ -48,14 +48,30 @@ function insertAfter(node: Node, separator: string, fragment: DocumentFragment):
   return last;
 }
 
-// Text typed into a link past its recipe's name and a separator ("Salmon + ri"):
-// the length of the name part and the spilled separator/query. Whitespace alone
-// is not a separator here, so "Tacos al pastor" is a retyped link.
-function spill(text: string, name: string | undefined): { keep: number; separator: string; query: string } | null {
-  if (!name || !text.toLowerCase().startsWith(name.toLowerCase())) return null;
-  const { separator, query } = splitSeparator(text.slice(name.length));
+// No lookbehind: older iOS Safari rejects it when the module loads.
+const SEPARATOR_TOKEN = /([+,&/])|(^|[^\p{L}\p{N}])(?:and|with)(?![\p{L}\p{N}])/iu;
+
+function firstSeparator(text: string): number {
+  const m = SEPARATOR_TOKEN.exec(text);
+  if (!m) return -1;
+  return m[1] ? m.index : m.index + m[2].length;
+}
+
+function spillAt(text: string, keep: number): { keep: number; separator: string; query: string } | null {
+  if (keep <= 0) return null;
+  const { separator, query } = splitSeparator(text.slice(keep));
   if (!separator.trim() || !query) return null;
-  return { keep: name.length, separator, query };
+  return { keep, separator, query };
+}
+
+// Text typed into a link past its recipe's name and a separator ("Salmon + ri"):
+// the length of the kept part and the spilled separator/query. Whitespace alone is
+// not a separator, so "Tacos al pastor" is a retyped link. Without a matching
+// synced name (renamed or missing recipe) the split is at the first separator.
+function spill(text: string, name: string | undefined) {
+  if (name && text.toLowerCase().startsWith(name.toLowerCase())) return spillAt(text, name.length);
+  const at = firstSeparator(text);
+  return at < 0 ? null : spillAt(text, text.slice(0, at).trimEnd().length);
 }
 
 // nodes are the caret's line (siblings). Caret in a link: that link is the target,
@@ -105,24 +121,9 @@ export function recipeTarget(
 // Collapsed caret at the end of a recipe link moves to just after it (into a new
 // text node if needed), so typed text does not extend the link.
 export function moveCaretOutOfLinkEnd(editor: HTMLElement): void {
-  const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0) return;
-  const range = sel.getRangeAt(0);
-  if (range.collapsed === false) return;
-  const { startContainer: container, startOffset: offset } = range;
-  if (!editor.contains(container)) return;
-  let anchor: Node | null = container;
-  while (anchor && anchor !== editor && !isRecipeAnchor(anchor)) anchor = anchor.parentNode;
-  if (!anchor || anchor === editor) return;
-
-  const after = container.nodeType === Node.TEXT_NODE
-    ? (container as Text).data.slice(offset)
-    : Array.from(container.childNodes).slice(offset).map(n => n.textContent ?? '').join('');
-  if (after) return;
-  for (let n: Node = container; n !== anchor; n = n.parentNode!) {
-    for (let sib = n.nextSibling; sib; sib = sib.nextSibling) if (sib.textContent) return;
-  }
-
+  const anchor = caretLinkEnd(editor);
+  if (!anchor) return;
+  const sel = window.getSelection()!;
   let next = anchor.nextSibling;
   if (!next || next.nodeType !== Node.TEXT_NODE) {
     next = document.createTextNode('');
@@ -133,4 +134,53 @@ export function moveCaretOutOfLinkEnd(editor: HTMLElement): void {
   moved.collapse(true);
   sel.removeAllRanges();
   sel.addRange(moved);
+}
+
+// beforeinput/compositionstart handler for moveCaretOutOfLinkEnd. Skips deletions
+// and undo/redo, and an insert right after a deletion in the same link, so
+// "Salmon" -> "Salmo" -> "Salmon" stays one link.
+export function linkEndGuard(editor: HTMLElement): (e: Event) => void {
+  let deletedIn: Node | null = null;
+  return (e: Event) => {
+    const type = (e as InputEvent).inputType ?? '';
+    if (type.startsWith('delete')) {
+      deletedIn = caretAnchor([], caretNode(editor));
+      return;
+    }
+    const afterDelete = deletedIn;
+    deletedIn = null;
+    if (type === 'historyUndo' || type === 'historyRedo') return;
+    if (afterDelete && caretAnchor([], caretNode(editor)) === afterDelete) return;
+    moveCaretOutOfLinkEnd(editor);
+  };
+}
+
+export function caretNode(editor: HTMLElement): Node | null {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const node = sel.getRangeAt(0).startContainer;
+  return editor.contains(node) ? node : null;
+}
+
+// The recipe anchor whose end the collapsed caret is at, if any.
+function caretLinkEnd(editor: HTMLElement): Node | null {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (range.collapsed === false) return null;
+  const { startContainer: container, startOffset: offset } = range;
+  if (!editor.contains(container)) return null;
+  let anchor: Node | null = container;
+  while (anchor && anchor !== editor && !isRecipeAnchor(anchor)) anchor = anchor.parentNode;
+  if (!anchor || anchor === editor) return null;
+
+  const after = container.nodeType === Node.TEXT_NODE
+    ? (container as Text).data.slice(offset)
+    : Array.from(container.childNodes).slice(offset).map(n => n.textContent ?? '').join('');
+  if (after) return null;
+  for (let n: Node = container; n !== anchor; n = n.parentNode!) {
+    for (let sib = n.nextSibling; sib; sib = sib.nextSibling) if (sib.textContent) return null;
+  }
+
+  return anchor;
 }

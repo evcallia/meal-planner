@@ -74,11 +74,34 @@ describe('recipeTarget', () => {
     expect(div.innerHTML).toBe(`${linkHtml(salmon, URL)} / ${linkHtml(rice, URL)}`);
   });
 
-  it('without the recipe name, spilled text is a retype of the link', () => {
+  it.each([
+    ['renamed in Mealie', 'Grilled Salmon'],
+    ['missing from Mealie', undefined],
+  ])('splits at the first separator when the recipe is %s', (_case, name) => {
     const div = line(`${linkHtml(salmon, URL)}`);
     const a = div.querySelector('a')!;
-    a.firstChild!.textContent = 'Salmon + ric';
-    expect(recipeTarget(Array.from(div.childNodes), a.firstChild)!.query).toBe('Salmon + ric');
+    a.firstChild!.textContent = 'Salmon and ric';
+    const t = recipeTarget(Array.from(div.childNodes), a.firstChild, () => name)!;
+    expect(t.query).toBe('ric');
+    t.apply(fragment(linkHtml(rice, URL)));
+    expect(div.innerHTML).toBe(`${linkHtml(salmon, URL)} and ${linkHtml(rice, URL)}`);
+  });
+
+  it('without a matching name or a separator, the link is retyped whole', () => {
+    const div = line(`${linkHtml(salmon, URL)}`);
+    const a = div.querySelector('a')!;
+    a.firstChild!.textContent = 'Salmon andouille';
+    const t = recipeTarget(Array.from(div.childNodes), a.firstChild)!;
+    expect(t.query).toBe('Salmon andouille');
+    t.apply(fragment(linkHtml(rice, URL)));
+    expect(div.innerHTML).toBe(linkHtml(rice, URL));
+  });
+
+  it('a separator at the very start of the link text does not split', () => {
+    const div = line(`${linkHtml(salmon, URL)}`);
+    const a = div.querySelector('a')!;
+    a.firstChild!.textContent = '+ ric';
+    expect(recipeTarget(Array.from(div.childNodes), a.firstChild)!.query).toBe('+ ric');
   });
 
   it('returns null for an empty line', () => {

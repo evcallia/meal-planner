@@ -187,6 +187,73 @@ describe('RichTextEditor recipe suggestions', () => {
       expect(onChange.mock.calls.at(-1)![0]).toBe(`Pizza<div>${linkHtml(salmon, URL)}${sep}${linkHtml(rice, URL)}</div>`)
     })
 
+    it.each([
+      ['renamed in Mealie', { recipeName: () => 'Wild Salmon' }],
+      ['missing from Mealie', { recipeName: () => undefined }],
+    ])('spilled text in a link whose recipe is %s still keeps both links', (_case, over) => {
+      const { editor, onChange } = setup(`Pizza<div>${linkHtml(salmon, URL)}</div>`, { ...multi, ...over })
+      typeInto(editor, editor.querySelector('a')!.firstChild as Text, 'Salmon + ric')
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Rice Pilaf' }))
+      expect(onChange.mock.calls.at(-1)![0]).toBe(`Pizza<div>${linkHtml(salmon, URL)} + ${linkHtml(rice, URL)}</div>`)
+    })
+
+    describe('keeping the caret out of a link end', () => {
+      const input = (editor: HTMLElement, inputType: string) => {
+        const e = new Event('beforeinput', { bubbles: true, cancelable: true })
+        Object.defineProperty(e, 'inputType', { value: inputType })
+        fireEvent(editor, e)
+      }
+      const atLinkEnd = (editor: HTMLElement) => {
+        const t = editor.querySelector('a')!.firstChild as Text
+        caret.caretAt(t, t.data.length)
+        return t
+      }
+
+      it.each(['deleteContentBackward', 'deleteWordBackward', 'historyUndo', 'historyRedo'])('%s leaves the caret in the link', (type) => {
+        const { editor } = setup(linkHtml(salmon, URL), multi)
+        const t = atLinkEnd(editor)
+        input(editor, type)
+        expect(caret.range!.startContainer).toBe(t)
+        expect(editor.childNodes).toHaveLength(1)
+      })
+
+      it('typing right after a backspace in the link stays in the link', () => {
+        const { editor, onChange } = setup(linkHtml(salmon, URL), multi)
+        let t = atLinkEnd(editor)
+        input(editor, 'deleteContentBackward')
+        t.data = 'Salmo'
+        caret.caretAt(t, 5)
+        fireEvent.input(editor)
+        t = atLinkEnd(editor)
+        input(editor, 'insertText')
+        expect(caret.range!.startContainer).toBe(t)
+        t.data = 'Salmon'
+        fireEvent.input(editor)
+        expect(onChange.mock.calls.at(-1)![0]).toBe(linkHtml(salmon, URL))
+      })
+
+      it('the next insert after that one escapes the link again', () => {
+        const { editor } = setup(linkHtml(salmon, URL), multi)
+        atLinkEnd(editor)
+        input(editor, 'deleteContentBackward')
+        input(editor, 'insertText')
+        const t = atLinkEnd(editor)
+        input(editor, 'insertText')
+        expect(caret.range!.startContainer).not.toBe(t)
+        expect(caret.range!.startContainer.previousSibling).toBe(editor.querySelector('a'))
+      })
+
+      it('a backspace in a different link does not keep the caret in this one', () => {
+        const { editor } = setup(`${linkHtml(salmon, URL)} + ${linkHtml(rice, URL)}`, multi)
+        const [first, second] = Array.from(editor.querySelectorAll('a'))
+        caret.caretAt(first.firstChild!, 6)
+        input(editor, 'deleteContentBackward')
+        caret.caretAt(second.firstChild!, (second.firstChild as Text).data.length)
+        input(editor, 'insertText')
+        expect(caret.range!.startContainer.previousSibling).toBe(second)
+      })
+    })
+
     it('retyping a link with only spaces after its name still relinks it', () => {
       const { editor, onChange } = setup(linkHtml(recipes[2], URL), multi)
       typeInto(editor, editor.querySelector('a')!.firstChild as Text, 'Tacos al past')

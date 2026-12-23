@@ -1,7 +1,7 @@
 import { useRef, useEffect, useCallback, useState } from 'react';
 import { sanitizeHtml } from '../utils/sanitize';
 import type { MealieRecipe } from '../api/client';
-import { moveCaretOutOfLinkEnd, recipeTarget } from '../utils/recipeSegment';
+import { caretNode, linkEndGuard, recipeTarget } from '../utils/recipeSegment';
 import { RecipeSuggestions } from './RecipeSuggestions';
 
 interface RichTextEditorProps {
@@ -48,13 +48,6 @@ function caretLineNodes(editor: HTMLElement): Node[] {
   const nodes: Node[] = [];
   for (let n: Node | null = first; n && !isLineBreak(n); n = n.nextSibling) nodes.push(n);
   return nodes;
-}
-
-function caretNode(editor: HTMLElement): Node | null {
-  const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0) return null;
-  const node = sel.getRangeAt(0).startContainer;
-  return editor.contains(node) ? node : null;
 }
 
 export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus = false, suggest, linkRecipe, recipeName }: RichTextEditorProps) {
@@ -125,7 +118,7 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
-    const keepOut = () => moveCaretOutOfLinkEnd(editor);
+    const keepOut = linkEndGuard(editor);
     editor.addEventListener('beforeinput', keepOut);
     editor.addEventListener('compositionstart', keepOut);
     return () => {
