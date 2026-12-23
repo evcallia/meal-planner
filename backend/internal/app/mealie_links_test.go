@@ -337,3 +337,27 @@ func TestItemizeRepeatedLinesCountEachOccurrence(t *testing.T) {
 		t.Errorf("after redo = %v", got)
 	}
 }
+
+// Sub-recipe lines arrive attributed to the sub-recipe; one batch undoes and redoes both.
+func TestItemizeSubrecipeLinesAttributeToSubrecipe(t *testing.T) {
+	ta := newItemizeApp(t)
+	seedMealieRecipe(t, ta, "s1", "Salad")
+	resp := itemizeRecipes(t, ta, []map[string]any{
+		line("Lettuce", "s1", "Salad"),
+		line("Olive oil", "dz", "Dressing"),
+		line("Olive oil", "s1", "Salad"),
+	})
+	batch, _ := resp.Obj()["batch"].(string)
+	want := []ref{{"mealie:dz", "Dressing", 1}, {"mealie:s1", "Salad", 1}}
+	if got := refsOf(listedItem(t, ta, "Olive oil", false)); !sameRefs(got, want) {
+		t.Fatalf("olive oil = %v", got)
+	}
+	ta.PATCH("/api/grocery/itemize/"+batch, map[string]any{"undone": true})
+	if got := refsOf(listedItem(t, ta, "Olive oil", false)); len(got) != 0 {
+		t.Errorf("after undo = %v", got)
+	}
+	ta.PATCH("/api/grocery/itemize/"+batch, map[string]any{"undone": false})
+	if got := refsOf(listedItem(t, ta, "Olive oil", false)); !sameRefs(got, want) {
+		t.Errorf("after redo = %v", got)
+	}
+}

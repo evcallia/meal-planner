@@ -22,11 +22,20 @@ interface ReviewLine {
   label: string;
 }
 
+// The recipe's own lines (sub false) or a referenced recipe's; lines are attributed to recipeId.
+interface LineGroup {
+  recipeId: string;
+  name: string;
+  sub: boolean;
+  error?: string;
+  lines: ReviewLine[];
+}
+
 type SectionState =
   | { status: 'loading' }
   | { status: 'error' }
   | { status: 'gone' }
-  | { status: 'loaded'; lines: ReviewLine[] };
+  | { status: 'loaded'; groups: LineGroup[] };
 
 interface ItemizeReviewProps {
   selections: ItemizeSelection[];
@@ -40,6 +49,9 @@ export function formatMealDate(date: string): string {
   return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+const toLines = (lines: string[], labels?: string[]): ReviewLine[] =>
+  lines.map((text, i) => ({ text, ticked: true, label: labels?.[i]?.trim() ?? '' }));
+
 // An emptied line counts as unticked.
 const isSent = (l: ReviewLine) => l.ticked && l.text.trim() !== '';
 
@@ -52,9 +64,16 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   const load = useCallback((sel: ItemizeSelection) => {
     setStates(prev => ({ ...prev, [sel.key]: { status: 'loading' } }));
     getMealieIngredients(sel.recipeId)
-      .then(({ lines, labels }) => {
-        const loaded = lines.map((text, i) => ({ text, ticked: true, label: labels?.[i]?.trim() ?? '' }));
-        setStates(prev => ({ ...prev, [sel.key]: { status: 'loaded', lines: loaded } }));
+      .then(({ lines, labels, subrecipes }) => {
+        const groups: LineGroup[] = [
+          { recipeId: sel.recipeId, name: sel.name, sub: false, lines: toLines(lines, labels) },
+          ...(subrecipes ?? []).map(r => ({
+            recipeId: r.id, name: r.name.trim() || 'Linked recipe', sub: true,
+            ...(r.error ? { error: r.error } : {}),
+            lines: r.error ? [] : toLines(r.lines, r.labels),
+          })),
+        ];
+        setStates(prev => ({ ...prev, [sel.key]: { status: 'loaded', groups } }));
       })
       .catch((err: unknown) => {
         const status = err instanceof ApiError && err.status === 404 ? 'gone' : 'error';
@@ -66,24 +85,27 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
     selections.forEach(load);
   }, [selections, load]);
 
-  const updateLine = (key: string, index: number, patch: Partial<ReviewLine>) => {
+  const updateLine = (key: string, group: number, index: number, patch: Partial<ReviewLine>) => {
     setStates(prev => {
       const s = prev[key];
       if (s?.status !== 'loaded') return prev;
-      return { ...prev, [key]: { ...s, lines: s.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) } };
+      const groups = s.groups.map((g, gi) => (gi !== group ? g : {
+        ...g, lines: g.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)),
+      }));
+      return { ...prev, [key]: { ...s, groups } };
     });
   };
 
   // Only sections that loaded contribute lines and meal lines.
   const loaded = selections.flatMap(sel => {
     const s = states[sel.key];
-    return s?.status === 'loaded' ? [{ sel, lines: s.lines }] : [];
+    return s?.status === 'loaded' ? [{ sel, groups: s.groups }] : [];
   });
   // Each line is attributed to the recipe it was reviewed under, edited or not.
-  const items = loaded.flatMap(({ sel, lines }) => lines.filter(isSent).map(l => ({
-    name: l.text.trim(), recipe_id: sel.recipeId, recipe_name: sel.name,
+  const items = loaded.flatMap(({ groups }) => groups.flatMap(g => g.lines.filter(isSent).map(l => ({
+    name: l.text.trim(), recipe_id: g.recipeId, recipe_name: g.name,
     ...(l.label ? { category: l.label } : {}),
-  })));
+  }))));
   // One entry per meal line, though several of its recipes may be selected.
   const meals = loaded.flatMap(({ sel }) => (sel.meal ? [sel.meal] : []))
     .filter((m, i, all) => all.findIndex(o => o.date === m.date && o.line_index === m.line_index) === i);
@@ -134,31 +156,50 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
               {s.status === 'gone' && (
                 <p className="py-2 text-sm text-gray-500 dark:text-gray-400">No longer in Mealie</p>
               )}
-              {s.status === 'loaded' && s.lines.length === 0 && (
+              {s.status === 'loaded' && s.groups.length === 1 && s.groups[0].lines.length === 0 && (
                 <p className="py-2 text-sm text-gray-500 dark:text-gray-400">No ingredients.</p>
               )}
-              {s.status === 'loaded' && (
-                <ul className="mt-2 space-y-1">
-                  {s.lines.map((line, i) => (
-                    <li key={i} className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        aria-label="Include"
-                        checked={isSent(line)}
-                        onChange={e => updateLine(sel.key, i, { ticked: e.target.checked })}
-                        className="w-4 h-4"
-                      />
-                      <input
-                        type="text"
-                        aria-label="Ingredient"
-                        value={line.text}
-                        onChange={e => updateLine(sel.key, i, { text: e.target.value })}
-                        className={`flex-1 min-w-0 px-2 py-1 text-sm rounded border border-transparent focus:border-gray-300 dark:focus:border-gray-600 bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {s.status === 'loaded' && s.groups.map((g, gi) => (
+                <div key={gi} role={g.sub ? 'group' : undefined} aria-label={g.sub ? g.name : undefined}>
+                  {g.sub && (
+                    <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{g.name}</h4>
+                  )}
+                  {g.error === 'failed' && (
+                    <div className="flex items-center gap-2 py-1 text-sm text-red-600 dark:text-red-400">
+                      <span className="flex-1">Couldn't load this recipe.</span>
+                      <button onClick={() => load(sel)} className="text-blue-500 hover:text-blue-700 dark:text-blue-400">Retry</button>
+                    </div>
+                  )}
+                  {g.error === 'not_found' && (
+                    <p className="py-1 text-sm text-gray-500 dark:text-gray-400">No longer in Mealie</p>
+                  )}
+                  {g.error === 'too_deep' && (
+                    <p className="py-1 text-sm text-gray-500 dark:text-gray-400">Nested too deeply to list</p>
+                  )}
+                  {g.lines.length > 0 && (
+                    <ul className="mt-2 space-y-1">
+                      {g.lines.map((line, i) => (
+                        <li key={i} className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            aria-label="Include"
+                            checked={isSent(line)}
+                            onChange={e => updateLine(sel.key, gi, i, { ticked: e.target.checked })}
+                            className="w-4 h-4"
+                          />
+                          <input
+                            type="text"
+                            aria-label="Ingredient"
+                            value={line.text}
+                            onChange={e => updateLine(sel.key, gi, i, { text: e.target.value })}
+                            className={`flex-1 min-w-0 px-2 py-1 text-sm rounded border border-transparent focus:border-gray-300 dark:focus:border-gray-600 bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
             </section>
           );
         })}

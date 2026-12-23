@@ -3,6 +3,7 @@ package mealie
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -549,7 +551,54 @@ func TestRecipeIngredientsParsesRecipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0] != (Line{Text: "1 red pepper diced", Label: "Produce"}) || got[1] != (Line{Text: "Salt"}) {
-		t.Fatalf("got %v", got)
+	if len(got.Lines) != 2 || got.Lines[0] != (Line{Text: "1 red pepper diced", Label: "Produce"}) ||
+		got.Lines[1] != (Line{Text: "Salt"}) || len(got.Subrecipes) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestRecipeIngredientsFollowsReferencedRecipe(t *testing.T) {
+	var paths []string
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/recipes/salad":
+			w.Write([]byte(`{"id":"s1","slug":"salad","name":"Salad","recipeIngredient":[
+				{"note":"Lettuce","food":null,"referencedRecipe":null},
+				{"note":"use the dressing","quantity":1,"referencedRecipe":{"id":"d1","slug":"dressing","name":"Dressing"}},
+				{"note":"croutons","referencedRecipe":{"id":"gone1","slug":"croutons","name":"Croutons"}}]}`))
+		case "/api/recipes/d1":
+			w.Write([]byte(`{"id":"d1","slug":"dressing","name":"Dressing","recipeIngredient":[
+				{"note":"","display":"Olive oil","food":{"name":"olive oil","label":{"name":"Pantry"}}}]}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}}
+	c := New(f.server(t).URL, "tok", nil)
+	got, err := c.RecipeIngredients(context.Background(), "salad")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Ingredients{
+		Lines: []Line{{Text: "Lettuce"}},
+		Subrecipes: []Subrecipe{
+			{ID: "d1", Name: "Dressing", Lines: []Line{{Text: "Olive oil", Label: "Pantry"}}},
+			{ID: "gone1", Name: "Croutons", Lines: []Line{}, Err: SubNotFound},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v", got)
+	}
+	if !reflect.DeepEqual(paths, []string{"/api/recipes/salad", "/api/recipes/d1", "/api/recipes/gone1"}) {
+		t.Errorf("paths = %v", paths)
+	}
+}
+
+func TestRecipeIngredientsTopLevel404IsError(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, _ *http.Request, _ []byte) { w.WriteHeader(404) }}
+	c := New(f.server(t).URL, "tok", nil)
+	if _, err := c.RecipeIngredients(context.Background(), "nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v", err)
 	}
 }

@@ -163,4 +163,57 @@ describe('ItemizeReview', () => {
     expect(screen.getByText(/needs a connection/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Add/ })).toBeDisabled()
   })
+
+  describe('referenced recipes', () => {
+    const salad: ItemizeSelection = { key: 'k4', recipeId: 's1', name: 'Salad' }
+    const dressing = { id: 'dz', name: 'Dizzy Cook dressing', lines: ['Olive oil', 'Lemon'], labels: ['Pantry', ''] }
+
+    it('lists them under a subheading in the parent section and attributes them to the sub-recipe', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Lettuce'], labels: [''], subrecipes: [dressing] })
+      renderReview([salad])
+      const group = await screen.findByRole('group', { name: 'Dizzy Cook dressing' })
+      expect(within(screen.getByRole('region')).getByRole('heading', { name: 'Dizzy Cook dressing' })).toBeInTheDocument()
+      expect(within(group).getByDisplayValue('Olive oil')).toBeInTheDocument()
+      fireEvent.click(within(group).getAllByRole('checkbox')[1])
+      fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
+      await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+      expect(sentBody().items).toEqual([
+        { name: 'Lettuce', recipe_id: 's1', recipe_name: 'Salad' },
+        { name: 'Olive oil', recipe_id: 'dz', recipe_name: 'Dizzy Cook dressing', category: 'Pantry' },
+      ])
+    })
+
+    it('a sub-recipe that failed shows a marker with Retry, and the parent still loads', async () => {
+      mockIngredients.mockResolvedValueOnce({
+        lines: ['Lettuce'],
+        subrecipes: [{ id: 'dz', name: 'Dizzy Cook dressing', lines: [], labels: [], error: 'failed' }],
+      })
+      mockIngredients.mockResolvedValueOnce({ lines: ['Lettuce'], subrecipes: [dressing] })
+      renderReview([salad])
+      const group = await screen.findByRole('group', { name: 'Dizzy Cook dressing' })
+      expect(within(group).getByText(/Couldn't load/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Add 1 item' })).toBeEnabled()
+      fireEvent.click(within(group).getByRole('button', { name: 'Retry' }))
+      expect(await screen.findByDisplayValue('Olive oil')).toBeInTheDocument()
+      expect(mockIngredients).toHaveBeenCalledTimes(2)
+    })
+
+    it('a sub-recipe gone from Mealie says so without Retry', async () => {
+      mockIngredients.mockResolvedValue({
+        lines: ['Lettuce'],
+        subrecipes: [{ id: 'dz', name: 'Dizzy Cook dressing', lines: [], labels: [], error: 'not_found' }],
+      })
+      renderReview([salad])
+      const group = await screen.findByRole('group', { name: 'Dizzy Cook dressing' })
+      expect(within(group).getByText('No longer in Mealie')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    })
+
+    it('a recipe without references shows no subheading', async () => {
+      renderReview([curry])
+      await screen.findByDisplayValue('Rice')
+      expect(screen.queryByRole('group')).toBeNull()
+      expect(screen.queryAllByRole('heading')).toHaveLength(2)
+    })
+  })
 })

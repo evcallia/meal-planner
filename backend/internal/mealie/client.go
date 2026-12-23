@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -36,6 +37,9 @@ type Mealie interface {
 }
 
 var _ Mealie = (*Client)(nil)
+
+// ErrNotFound wraps a 404 from Mealie.
+var ErrNotFound = errors.New("not found")
 
 const (
 	requestTimeout  = 2 * time.Minute // whole request, upload included; covers a proxy waking Mealie
@@ -102,6 +106,9 @@ func (c *Client) do(ctx context.Context, method, path, query, contentType string
 		if len(snippet) > 200 {
 			snippet = snippet[:200]
 		}
+		if resp.StatusCode == http.StatusNotFound {
+			return fmt.Errorf("mealie %s %s: status %d: %s: %w", method, path, resp.StatusCode, snippet, ErrNotFound)
+		}
 		return fmt.Errorf("mealie %s %s: status %d: %s", method, path, resp.StatusCode, snippet)
 	}
 	if out == nil {
@@ -166,15 +173,17 @@ func (c *Client) ListRecipes(ctx context.Context) ([]RecipeSummary, error) {
 	return nil, fmt.Errorf("mealie list recipes: more than %d pages", maxListPages)
 }
 
-// RecipeIngredients returns the recipe's ingredients as text lines with labels.
-func (c *Client) RecipeIngredients(ctx context.Context, slug string) ([]Line, error) {
-	var res struct {
-		Ingredients []RawIngredient `json:"recipeIngredient"`
-	}
-	if err := c.doJSON(ctx, http.MethodGet, "/api/recipes/"+url.PathEscape(slug), "", nil, &res); err != nil {
-		return nil, err
-	}
-	return IngredientLines(res.Ingredients), nil
+// RecipeIngredients returns the recipe's ingredients as text lines with
+// labels, plus those of the recipes it references.
+func (c *Client) RecipeIngredients(ctx context.Context, slug string) (Ingredients, error) {
+	return ExpandIngredients(ctx, c.rawRecipe, slug)
+}
+
+// rawRecipe reads one recipe; key is its slug or id.
+func (c *Client) rawRecipe(ctx context.Context, key string) (RawRecipe, error) {
+	var res RawRecipe
+	err := c.doJSON(ctx, http.MethodGet, "/api/recipes/"+url.PathEscape(key), "", nil, &res)
+	return res, err
 }
 
 // NameExists reports whether a recipe with exactly this name (trimmed,

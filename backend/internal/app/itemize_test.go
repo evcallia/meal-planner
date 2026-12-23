@@ -521,8 +521,28 @@ func TestIngredientsEmptyIsList(t *testing.T) {
 	ta := newTestApp(t)
 	enableMealie(t, ta, &fakeMealie{})
 	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "tacos", Name: "Tacos"})
-	if resp := ta.GET("/api/mealie/recipes/r1/ingredients"); string(resp.Body) != `{"labels":[],"lines":[]}`+"\n" {
+	if resp := ta.GET("/api/mealie/recipes/r1/ingredients"); string(resp.Body) != `{"labels":[],"lines":[],"subrecipes":[]}`+"\n" {
 		t.Errorf("body = %q", resp.Body)
+	}
+}
+
+func TestIngredientsIncludeSubrecipes(t *testing.T) {
+	ta := newTestApp(t)
+	f := &fakeMealie{
+		ingredients: []mealie.Line{{Text: "Lettuce"}},
+		subrecipes: []mealie.Subrecipe{
+			{ID: "d1", Name: "Dressing", Lines: []mealie.Line{{Text: "Olive oil", Label: "Pantry"}}},
+			{ID: "x9", Name: "Croutons", Lines: []mealie.Line{}, Err: mealie.SubNotFound},
+		},
+	}
+	enableMealie(t, ta, f)
+	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "salad", Name: "Salad"})
+	resp := ta.GET("/api/mealie/recipes/r1/ingredients")
+	want := `{"labels":[""],"lines":["Lettuce"],"subrecipes":[` +
+		`{"error":"","id":"d1","labels":["Pantry"],"lines":["Olive oil"],"name":"Dressing"},` +
+		`{"error":"not_found","id":"x9","labels":[],"lines":[],"name":"Croutons"}]}` + "\n"
+	if resp.Status != 200 || string(resp.Body) != want {
+		t.Errorf("status = %d body = %s", resp.Status, resp.Body)
 	}
 }
 

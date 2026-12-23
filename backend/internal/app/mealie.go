@@ -23,7 +23,7 @@ const (
 // MealieReader is the part of the Mealie client the app uses.
 type MealieReader interface {
 	ListRecipes(ctx context.Context) ([]mealie.RecipeSummary, error)
-	RecipeIngredients(ctx context.Context, slug string) ([]mealie.Line, error)
+	RecipeIngredients(ctx context.Context, slug string) (mealie.Ingredients, error)
 }
 
 func (a *App) now() time.Time {
@@ -54,8 +54,9 @@ func (a *App) handleMealieRecipes(w http.ResponseWriter, r *http.Request, _ *ses
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// handleMealieIngredients proxies a recipe's ingredient lines, resolving the
-// id to its current slug since slugs change when a recipe is renamed.
+// handleMealieIngredients proxies a recipe's ingredient lines and those of the
+// recipes it references, resolving the id to its current slug since slugs
+// change when a recipe is renamed.
 func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
 	var row models.MealieRecipe
 	err := a.DB.First(&row, "id = ?", r.PathValue("id")).Error
@@ -66,18 +67,31 @@ func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ 
 		httpx.WriteError(w, err)
 		return
 	}
-	lines, err := a.Mealie.RecipeIngredients(r.Context(), row.Slug)
+	ings, err := a.Mealie.RecipeIngredients(r.Context(), row.Slug)
 	if err != nil {
 		log.Printf("mealie: ingredients for %s failed: %v", row.Slug, err)
 		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
 		return
 	}
-	texts, labels := []string{}, []string{}
+	texts, labels := splitLines(ings.Lines)
+	subs := make([]map[string]any, 0, len(ings.Subrecipes))
+	for _, sub := range ings.Subrecipes {
+		if sub.Err != "" {
+			log.Printf("mealie: subrecipe %q of %s: %s", sub.ID, row.Slug, sub.Err)
+		}
+		st, sl := splitLines(sub.Lines)
+		subs = append(subs, map[string]any{"id": sub.ID, "name": sub.Name, "lines": st, "labels": sl, "error": sub.Err})
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"lines": texts, "labels": labels, "subrecipes": subs})
+}
+
+func splitLines(lines []mealie.Line) (texts, labels []string) {
+	texts, labels = []string{}, []string{}
 	for _, l := range lines {
 		texts = append(texts, l.Text)
 		labels = append(labels, l.Label)
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"lines": texts, "labels": labels})
+	return texts, labels
 }
 
 // handleMealieSync refreshes the name table; a sync within the throttle
