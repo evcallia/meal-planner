@@ -554,3 +554,68 @@ func TestIngredientsRoute404WhenOff(t *testing.T) {
 		t.Fatalf("status = %d", resp.Status)
 	}
 }
+
+const multiRecipeNotes = `Soup<div><a href="https://m.example/g/home/r/salmon" class="mealie-recipe mr-s1" target="_blank" rel="noopener">Salmon</a> + <a href="https://m.example/g/home/r/rice" class="mealie-recipe mr-r2" target="_blank" rel="noopener">Rice</a></div>`
+
+// Two recipes of one line itemized together: both attribute their rows, the
+// line is marked once and reported with its flag from before the request.
+func TestItemizeMarksMultiRecipeLineOnce(t *testing.T) {
+	ta := newItemizeApp(t)
+	seedMealieRecipe(t, ta, "s1", "Salmon")
+	seedMealieRecipe(t, ta, "r2", "Rice")
+	if res := ta.PUT("/api/days/2024-02-15/notes", map[string]any{"notes": multiRecipeNotes}); res.Status >= 400 {
+		t.Fatalf("put notes = %d: %s", res.Status, res.Body)
+	}
+	c := ta.Collect(TestSub)
+	resp := ta.POST("/api/grocery/itemize", map[string]any{
+		"items": []map[string]any{line("Lemon", "s1", "Salmon"), line("Lemon", "r2", "Rice"), line("Basmati", "r2", "Rice")},
+		"meals": []map[string]any{{"date": "2024-02-15", "line_index": 1}, {"date": "2024-02-15", "line_index": 1}},
+	})
+	if resp.Status != 200 {
+		t.Fatalf("itemize = %d: %s", resp.Status, resp.Body)
+	}
+
+	marked, _ := resp.Obj()["marked"].([]any)
+	if len(marked) != 1 {
+		t.Fatalf("marked = %v", marked)
+	}
+	if m := marked[0].(map[string]any); m["line_index"] != float64(1) || m["was_itemized"] != false {
+		t.Errorf("marked = %v", m)
+	}
+	var items []models.MealItem
+	ta.App.DB.Order("line_index").Find(&items)
+	if len(items) != 2 || items[0].Itemized || !items[1].Itemized {
+		t.Fatalf("items = %+v", items)
+	}
+	updates := 0
+	for _, e := range c.Events() {
+		if e["type"] == "item.updated" {
+			updates++
+		}
+	}
+	if updates != 1 {
+		t.Errorf("item.updated events = %d", updates)
+	}
+	if got := refsOf(listedItem(t, ta, "Lemon", false)); !sameRefs(got, []ref{{"mealie:s1", "Salmon", 1}, {"mealie:r2", "Rice", 1}}) {
+		t.Errorf("Lemon refs = %v", got)
+	}
+}
+
+// Unlinking one recipe of an itemized line keeps the line itemized.
+func TestUnlinkOneOfTwoRecipesKeepsItemized(t *testing.T) {
+	ta := newItemizeApp(t)
+	if res := ta.PUT("/api/days/2024-02-15/notes", map[string]any{"notes": multiRecipeNotes}); res.Status >= 400 {
+		t.Fatalf("put notes = %d: %s", res.Status, res.Body)
+	}
+	itemize(t, ta, []string{"Lemon"}, []map[string]any{{"date": "2024-02-15", "line_index": 1}})
+	unlinked := strings.Replace(multiRecipeNotes,
+		`<a href="https://m.example/g/home/r/rice" class="mealie-recipe mr-r2" target="_blank" rel="noopener">Rice</a>`, "Rice", 1)
+	if res := ta.PUT("/api/days/2024-02-15/notes", map[string]any{"notes": unlinked}); res.Status >= 400 {
+		t.Fatalf("put notes = %d: %s", res.Status, res.Body)
+	}
+	var items []models.MealItem
+	ta.App.DB.Order("line_index").Find(&items)
+	if len(items) != 2 || items[0].Itemized || !items[1].Itemized {
+		t.Fatalf("items = %+v", items)
+	}
+}

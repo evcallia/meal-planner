@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -124,7 +125,14 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 			created = append(created, row.ID)
 			added++
 		}
+		// A line with several recipes arrives once per recipe; it is marked once.
+		seenMeal := map[string]bool{}
 		for i, m := range payload.Meals {
+			mk := httpx.FormatDate(dates[i]) + "|" + strconv.Itoa(m.LineIndex)
+			if seenMeal[mk] {
+				continue
+			}
+			seenMeal[mk] = true
 			var note models.MealNote
 			err := tx.Where("date = ?", dates[i]).First(&note).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
