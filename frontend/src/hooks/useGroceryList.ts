@@ -17,6 +17,9 @@ import {
   createGrocerySection as createGrocerySectionAPI,
   deleteItemDefault as deleteItemDefaultAPI,
   putItemDefault as putItemDefaultAPI,
+  toggleItemized as toggleItemizedAPI,
+  setItemizeAttribution as setItemizeAttributionAPI,
+  type ItemizeResult,
 } from '../api/client';
 import {
   saveLocalGrocerySections,
@@ -31,6 +34,7 @@ import {
   putLocalItemDefault,
   deleteLocalItemDefault,
   getLocalItemDefaults,
+  renameLocalItemDefaultSection,
 } from '../db';
 import { useOnlineStatus } from './useOnlineStatus';
 import { useUndo } from '../contexts/UndoContext';
@@ -1737,12 +1741,28 @@ export function useGroceryList() {
     }
 
     const prevName = section.name;
+    // Mirrors the server: defaults follow the rename unless another section keeps the old name.
+    const moveDefaults = (from: string, to: string) => {
+      const key = from.trim().toLowerCase();
+      if (key === to.toLowerCase()) return;
+      if (sectionsRef.current.some(s => s.id !== sectionId && s.name.trim().toLowerCase() === key)) return;
+      setIdbDefaults(prev => {
+        const next = new Map(prev);
+        for (const [name, d] of prev) {
+          if ((d.sectionName ?? '').trim().toLowerCase() === key) next.set(name, { ...d, sectionName: to });
+        }
+        return next;
+      });
+      void Promise.resolve().then(() => renameLocalItemDefaultSection(from, to)).catch(() => {});
+    };
+    moveDefaults(prevName, trimmed);
     pushAction({
       type: 'rename-grocery-section',
       undo: async () => {
         optimisticVersionRef.current++;
         pendingMutationsRef.current++;
         setSections(prev => prev.map(s => s.id === sectionId ? { ...s, name: prevName } : s));
+        moveDefaults(trimmed, prevName);
         if (isOnlineRef.current) {
           try { await renameGrocerySectionAPI(sectionId, prevName); } catch {
             await queueChange('grocery-rename-section', '', { sectionId, name: prevName });
@@ -1756,6 +1776,7 @@ export function useGroceryList() {
         optimisticVersionRef.current++;
         pendingMutationsRef.current++;
         setSections(prev => prev.map(s => s.id === sectionId ? { ...s, name: trimmed } : s));
+        moveDefaults(prevName, trimmed);
         if (isOnlineRef.current) {
           try { await renameGrocerySectionAPI(sectionId, trimmed); } catch {
             await queueChange('grocery-rename-section', '', { sectionId, name: trimmed });
@@ -2077,5 +2098,232 @@ export function useGroceryList() {
     }
   }, [idbDefaults, isOnline, pushAction]);
 
-  return { sections, loading, mergeList, toggleItem, addItem, deleteItem, editItem, clearChecked, clearAll, reorderSections, reorderItems, reorderItemsGlobal, renameSection, deleteSection, createSection, moveItem, batchUpdateStoreId, itemDefaultsMap, removeItemDefault };
+  // Applies an itemize response and records it as one undo entry. Undo and
+  // redo go through the per-item endpoints, so they queue offline like any edit.
+  // Cache writes are best effort: a failed one must not strand the steps after it.
+  const applyItemize = useCallback(async (result: ItemizeResult) => {
+    const all = result.sections.flatMap(s => s.items);
+    const created = (result.created ?? []).flatMap(id => {
+      const item = all.find(i => i.id === id);
+      return item ? [{ item: { ...item }, ref: { id } }] : [];
+    });
+    const bumped = (result.bumped ?? []).flatMap(b => {
+      const item = all.find(i => i.id === b.id);
+      return item ? [{ id: b.id, prev: b.previous_quantity, next: item.quantity }] : [];
+    });
+    const sectionsMade = (result.created_sections ?? []).flatMap(id => {
+      const s = result.sections.find(x => x.id === id);
+      return s ? [{ ref: { id }, name: s.name, position: s.position }] : [];
+    });
+    const marked = result.marked ?? [];
+    const flagged = marked.filter(m => !m.was_itemized);
+
+    // Keeps sectionsRef in step so later reads between awaits see this change.
+    const update = (f: (prev: GrocerySection[]) => GrocerySection[]) => {
+      sectionsRef.current = f(sectionsRef.current);
+      setSections(f);
+    };
+    const cache = async (write: () => Promise<unknown>) => {
+      try { await write(); } catch { /* local cache only */ }
+    };
+    const toLocal = (i: GroceryItem) => ({
+      id: i.id, section_id: i.section_id, name: i.name, quantity: i.quantity, checked: i.checked,
+      position: i.position, global_position: i.global_position, store_id: i.store_id, updated_at: i.updated_at,
+      recipes: i.recipes ?? [],
+    });
+    const cacheAll = () => cache(async () => {
+      const list = sectionsRef.current;
+      await saveLocalGrocerySections(list.map(s => ({ id: s.id, name: s.name, position: s.position })));
+      await saveLocalGroceryItems(list.flatMap(s => s.items.map(toLocal)));
+    });
+
+    const send = async (call: () => Promise<unknown>, queue: () => Promise<unknown>) => {
+      if (isOnlineRef.current) {
+        try { await call(); return; } catch { /* queued below */ }
+      }
+      await queue();
+    };
+
+    const setQuantities = async (which: 'prev' | 'next') => {
+      for (const b of bumped) {
+        const id = resolveId(b.id);
+        const quantity = b[which];
+        const updatedAt = new Date().toISOString();
+        update(prev => prev.map(s => ({
+          ...s,
+          items: s.items.map(i => i.id === id ? { ...i, quantity, updated_at: updatedAt } : i),
+        })));
+        const fresh = sectionsRef.current.flatMap(s => s.items).find(i => i.id === id);
+        if (fresh) await cache(() => saveLocalGroceryItem(toLocal(fresh)));
+        await send(
+          async () => editGroceryItemAPI(await resolveIdAsync(id), { quantity }),
+          () => queueChange('grocery-edit', '', { id, quantity }),
+        );
+      }
+    };
+
+    const setFlags = async (itemized: boolean) => {
+      for (const m of flagged) {
+        window.dispatchEvent(new CustomEvent('meal-planner-realtime', {
+          detail: { type: 'item.updated', payload: { date: m.date, line_index: m.line_index, itemized } },
+        }));
+        await send(
+          () => toggleItemizedAPI(m.date, m.line_index, itemized),
+          () => queueChange('itemized', m.date, { lineIndex: m.line_index, itemized }),
+        );
+      }
+    };
+
+    // Takes only `recipes` from the server's list: rows a queued step has yet
+    // to reach would otherwise come back or vanish locally.
+    const setAttribution = async (undone: boolean) => {
+      if (!result.batch) return;
+      const batch = result.batch;
+      let fresh: GrocerySection[] | null = null;
+      await send(
+        async () => { fresh = (await setItemizeAttributionAPI(batch, undone)).sections; },
+        () => queueChange('grocery-itemize-attribution', '', { batch, undone }),
+      );
+      if (!fresh) return;
+      const key = (i: GroceryItem) => `${i.name.trim().toLowerCase()}\u0000${i.checked}`;
+      const refs = new Map((fresh as GrocerySection[]).flatMap(s => s.items).map(i => [key(i), i.recipes ?? []]));
+      optimisticVersionRef.current++;
+      update(prev => prev.map(s => ({
+        ...s,
+        items: s.items.map(i => refs.has(key(i)) ? { ...i, recipes: refs.get(key(i)) } : i),
+      })));
+      await cacheAll();
+    };
+
+    optimisticVersionRef.current++;
+    update(() => result.sections);
+
+    pushAction({
+      type: 'itemize-groceries',
+      highlight: () => [...created.map(c => resolveId(c.ref.id)), ...bumped.map(b => resolveId(b.id))],
+      undo: async () => {
+        optimisticVersionRef.current++;
+        pendingMutationsRef.current++;
+        try {
+          for (const c of created) {
+            const id = resolveId(c.ref.id);
+            update(prev => prev.map(s => ({ ...s, items: s.items.filter(i => i.id !== id) })));
+            await cache(() => deleteLocalGroceryItem(id));
+            await send(
+              async () => deleteGroceryItemAPI(await resolveIdAsync(id)),
+              () => queueChange('grocery-delete', '', { id }),
+            );
+          }
+          // A section made for these rows goes too, unless something else is in it now.
+          for (const made of [...sectionsMade].reverse()) {
+            const sectionId = resolveId(made.ref.id);
+            const index = sectionsRef.current.findIndex(s => s.id === sectionId);
+            const section = sectionsRef.current[index];
+            if (!section || section.items.length > 0) continue;
+            update(prev => prev.filter(s => s.id !== sectionId));
+            const saveSections = () => cache(() => saveLocalGrocerySections(sectionsRef.current.map(s => ({ id: s.id, name: s.name, position: s.position }))));
+            await saveSections();
+            let refused = false;
+            await send(
+              async () => {
+                try { await deleteGrocerySectionAPI(await resolveIdAsync(sectionId)); } catch (e) {
+                  // A 4xx (rows reached it from elsewhere) is final; 408 and 429 are transient.
+                  const status = (e as { status?: unknown })?.status;
+                  if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+                    refused = true;
+                    return;
+                  }
+                  throw e;
+                }
+              },
+              () => queueChange('grocery-delete-section', '', { sectionId }),
+            );
+            if (refused) {
+              update(prev => [...prev.slice(0, index), section, ...prev.slice(index)]);
+              await saveSections();
+              deferredLoadRef.current = true;
+            }
+          }
+          await setQuantities('prev');
+          await setFlags(false);
+          await setAttribution(true);
+        } finally { settleMutation(); }
+      },
+      redo: async () => {
+        optimisticVersionRef.current++;
+        pendingMutationsRef.current++;
+        try {
+          for (const made of sectionsMade) {
+            const prevId = made.ref.id;
+            // Reuse a section of that name if one exists now, as itemize itself would.
+            const same = sectionsRef.current.find(s => s.name.toLowerCase() === made.name.toLowerCase());
+            if (same) {
+              remapId(prevId, same.id);
+              made.ref.id = same.id;
+              continue;
+            }
+            const tempId = generateTempId();
+            update(prev => {
+              const next = [...prev];
+              next.splice(Math.min(made.position, next.length), 0, { id: tempId, name: made.name, position: made.position, items: [] });
+              return next.map((s, i) => ({ ...s, position: i }));
+            });
+            await cache(() => saveLocalGrocerySections(sectionsRef.current.map(s => ({ id: s.id, name: s.name, position: s.position }))));
+            let newId = tempId;
+            await send(
+              async () => {
+                const sec = await createGrocerySectionAPI(made.name, made.position);
+                newId = sec.id;
+                update(prev => prev.map(s => s.id === tempId ? { ...s, id: sec.id } : s));
+                await cache(() => saveTempIdMapping(tempId, sec.id));
+              },
+              () => queueChange('grocery-create-section', '', { tempId, name: made.name, position: made.position }),
+            );
+            remapId(prevId, newId);
+            made.ref.id = newId;
+          }
+          for (const c of created) {
+            const prevId = c.ref.id;
+            const tempId = generateTempId();
+            const restored: GroceryItem = { ...c.item, id: tempId, section_id: resolveId(c.item.section_id), updated_at: new Date().toISOString() };
+            update(prev => prev.map(s => s.id === restored.section_id
+              ? { ...s, items: [...s.items.filter(i => !i.checked), restored, ...s.items.filter(i => i.checked)] }
+              : s
+            ));
+            await cache(() => saveLocalGroceryItem(toLocal(restored)));
+            let added: GroceryItem | null = null;
+            await send(
+              async () => { added = await addGroceryItemAPI(await resolveIdAsync(restored.section_id), restored.name, restored.quantity, restored.store_id); },
+              () => queueChange('grocery-add', '', { id: tempId, sectionId: restored.section_id, name: restored.name, quantity: restored.quantity, store_id: restored.store_id }),
+            );
+            const real = added as GroceryItem | null;
+            if (real) {
+              optimisticVersionRef.current++;
+              const swapped = { ...restored, id: real.id, store_id: real.store_id, global_position: real.global_position, updated_at: real.updated_at };
+              update(prev => prev.map(s => ({ ...s, items: s.items.map(i => i.id === tempId ? { ...i, ...swapped } : i) })));
+              await cache(() => deleteLocalGroceryItem(tempId));
+              await cache(() => saveLocalGroceryItem(toLocal(swapped)));
+            }
+            const newId = real ? real.id : tempId;
+            // Older entries and the next undo find the row by its first id.
+            remapId(prevId, newId);
+            c.ref.id = newId;
+          }
+          await setQuantities('next');
+          await setFlags(true);
+          await setAttribution(false);
+        } finally { settleMutation(); }
+      },
+    });
+
+    // The server skips this client's realtime events; this updates the meals cache instead.
+    for (const m of marked) {
+      window.dispatchEvent(new CustomEvent('meal-planner-realtime', {
+        detail: { type: 'item.updated', payload: { date: m.date, line_index: m.line_index, itemized: true } },
+      }));
+    }
+    await cacheAll();
+  }, [pushAction, resolveId, resolveIdAsync, remapId, settleMutation, setSections]);
+
+  return { sections, loading, mergeList, toggleItem, addItem, deleteItem, editItem, clearChecked, clearAll, reorderSections, reorderItems, reorderItemsGlobal, renameSection, deleteSection, createSection, moveItem, batchUpdateStoreId, itemDefaultsMap, removeItemDefault, applyItemize };
 }

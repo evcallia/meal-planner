@@ -19,7 +19,7 @@ import {
   PendingChange,
   db,
 } from '../db';
-import { AuthError } from '../api/client';
+import { ApiError, AuthError } from '../api/client';
 import {
   updateNotes,
   toggleItemized,
@@ -94,6 +94,7 @@ import {
   renamePackingBag as renamePackingBagAPI,
   deletePackingBag as deletePackingBagAPI,
   reorderPackingBags as reorderPackingBagsAPI,
+  setItemizeAttribution,
 } from '../api/client';
 import { ConnectionStatus } from '../types';
 
@@ -452,6 +453,9 @@ export function useSync() {
             }
           }
           await deleteGroceryItemAPI(realId);
+        } else if (change.type === 'grocery-itemize-attribution') {
+          const payload = change.payload as { batch: string; undone: boolean };
+          await setItemizeAttribution(payload.batch, payload.undone);
         } else if (change.type === 'grocery-edit') {
           const payload = change.payload as { id: string; name?: string; quantity?: string | null; store_id?: string | null };
           let realId = payload.id;
@@ -549,7 +553,12 @@ export function useSync() {
               continue;
             }
           }
-          await deleteGrocerySectionAPI(realSectionId);
+          try { await deleteGrocerySectionAPI(realSectionId); } catch (e) {
+            // A 4xx (the section has rows now) is final; retrying would stall the queue.
+            // 408 and 429 are transient and retried like 5xx.
+            const final = e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+            if (!final) throw e;
+          }
         } else if (change.type === 'grocery-move-item') {
           const payload = change.payload as { id: string; toSectionId: string; toPosition: number };
           let realId = payload.id;

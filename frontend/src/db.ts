@@ -32,6 +32,7 @@ export type ChangeType =
   | 'grocery-add'
   | 'grocery-delete'
   | 'grocery-edit'
+  | 'grocery-itemize-attribution'
   | 'grocery-clear'
   | 'grocery-reorder-sections'
   | 'grocery-reorder-items'
@@ -797,6 +798,14 @@ export async function putLocalItemDefault(
     store_id: fields.storeId !== undefined ? fields.storeId : existing?.store_id ?? null,
     section_name: fields.sectionName !== undefined ? fields.sectionName : existing?.section_name ?? null,
   });
+}
+
+// Points every cached default remembering `from` (any case) at `to`.
+export async function renameLocalItemDefaultSection(from: string, to: string) {
+  const key = from.trim().toLowerCase();
+  await db.itemDefaults
+    .filter(d => (d.section_name ?? '').trim().toLowerCase() === key)
+    .modify({ section_name: to });
 }
 
 export async function deleteLocalItemDefault(itemName: string) {

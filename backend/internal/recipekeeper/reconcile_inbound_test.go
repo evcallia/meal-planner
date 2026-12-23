@@ -7,6 +7,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 
+	"mealplanner/internal/grocery"
 	"mealplanner/internal/models"
 )
 
@@ -130,7 +131,7 @@ func TestInboundDeleteDecrementsQuantity(t *testing.T) {
 	if it == nil {
 		t.Fatal("item deleted, want it to survive with quantity 1")
 	}
-	if quantityOf(it) != 1 {
+	if grocery.QuantityOf(it) != 1 {
 		t.Errorf("quantity = %v, want 1", it.Quantity)
 	}
 }
@@ -162,7 +163,7 @@ func TestInboundDeleteOfLastLinkKeepsMPOnlyUnits(t *testing.T) {
 
 	// Simulate the user bumping quantity in the app itself, outside RK sync.
 	it := itemByName(t, db, "Basil", false)
-	setQuantity(it, 3)
+	grocery.SetQuantity(it, 3)
 	if err := db.Save(it).Error; err != nil {
 		t.Fatalf("save: %v", err)
 	}
@@ -178,8 +179,8 @@ func TestInboundDeleteOfLastLinkKeepsMPOnlyUnits(t *testing.T) {
 	if survivor == nil {
 		t.Fatal("row should survive: MP-only units remain")
 	}
-	if quantityOf(survivor) != 2 {
-		t.Errorf("quantity = %d, want 2", quantityOf(survivor))
+	if grocery.QuantityOf(survivor) != 2 {
+		t.Errorf("quantity = %d, want 2", grocery.QuantityOf(survivor))
 	}
 	var links int64
 	db.Model(&models.RecipeKeeperLink{}).Where("mp_name = ?", "basil").Count(&links)
@@ -203,7 +204,7 @@ func TestInboundDeleteDoesNotOrphanRemainingLinks(t *testing.T) {
 
 	// Break the invariant: 3 links, but quantity edited down to 1.
 	it := itemByName(t, db, "Lemon", false)
-	setQuantity(it, 1)
+	grocery.SetQuantity(it, 1)
 	if err := db.Save(it).Error; err != nil {
 		t.Fatalf("save: %v", err)
 	}
@@ -330,8 +331,8 @@ func TestInboundRenameSplitsCollapseGroup(t *testing.T) {
 	if lemon == nil || meyer == nil {
 		t.Fatal("want both a Lemon and a Meyer Lemon row")
 	}
-	if quantityOf(lemon) != 1 || quantityOf(meyer) != 1 {
-		t.Errorf("quantities = %d / %d, want 1 / 1", quantityOf(lemon), quantityOf(meyer))
+	if grocery.QuantityOf(lemon) != 1 || grocery.QuantityOf(meyer) != 1 {
+		t.Errorf("quantities = %d / %d, want 1 / 1", grocery.QuantityOf(lemon), grocery.QuantityOf(meyer))
 	}
 
 	// The link itself must have moved to the new collapse key.

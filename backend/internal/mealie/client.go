@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -36,6 +37,9 @@ type Mealie interface {
 }
 
 var _ Mealie = (*Client)(nil)
+
+// ErrNotFound wraps a 404 from Mealie.
+var ErrNotFound = errors.New("not found")
 
 const (
 	requestTimeout  = 2 * time.Minute // whole request, upload included; covers a proxy waking Mealie
@@ -102,6 +106,9 @@ func (c *Client) do(ctx context.Context, method, path, query, contentType string
 		if len(snippet) > 200 {
 			snippet = snippet[:200]
 		}
+		if resp.StatusCode == http.StatusNotFound {
+			return fmt.Errorf("mealie %s %s: status %d: %s: %w", method, path, resp.StatusCode, snippet, ErrNotFound)
+		}
 		return fmt.Errorf("mealie %s %s: status %d: %s", method, path, resp.StatusCode, snippet)
 	}
 	if out == nil {
@@ -129,6 +136,54 @@ func (c *Client) doJSON(ctx context.Context, method, path, query string, in, out
 		ct = "application/json"
 	}
 	return c.do(ctx, method, path, query, ct, b, out)
+}
+
+// RecipeSummary is the list-view identity of a Mealie recipe.
+type RecipeSummary struct{ ID, Slug, Name string }
+
+const (
+	listPageSize = 200
+	maxListPages = 100
+)
+
+// ListRecipes returns every recipe, ordered by name so paging is stable.
+func (c *Client) ListRecipes(ctx context.Context) ([]RecipeSummary, error) {
+	out := []RecipeSummary{}
+	for page := 1; page <= maxListPages; page++ {
+		var res struct {
+			Items []struct {
+				ID   string `json:"id"`
+				Slug string `json:"slug"`
+				Name string `json:"name"`
+			} `json:"items"`
+			TotalPages int `json:"total_pages"`
+		}
+		q := fmt.Sprintf("page=%d&perPage=%d&orderBy=name&orderDirection=asc", page, listPageSize)
+		if err := c.doJSON(ctx, http.MethodGet, "/api/recipes", q, nil, &res); err != nil {
+			return nil, err
+		}
+		for _, it := range res.Items {
+			out = append(out, RecipeSummary{ID: it.ID, Slug: it.Slug, Name: it.Name})
+		}
+		// A full page keeps paging even when total_pages is missing.
+		if len(res.Items) == 0 || (page >= res.TotalPages && len(res.Items) < listPageSize) {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("mealie list recipes: more than %d pages", maxListPages)
+}
+
+// RecipeIngredients returns the recipe's ingredients as text lines with
+// labels, plus those of the recipes it references.
+func (c *Client) RecipeIngredients(ctx context.Context, slug string) (Ingredients, error) {
+	return ExpandIngredients(ctx, c.rawRecipe, slug)
+}
+
+// rawRecipe reads one recipe; key is its slug or id.
+func (c *Client) rawRecipe(ctx context.Context, key string) (RawRecipe, error) {
+	var res RawRecipe
+	err := c.doJSON(ctx, http.MethodGet, "/api/recipes/"+url.PathEscape(key), "", nil, &res)
+	return res, err
 }
 
 // NameExists reports whether a recipe with exactly this name (trimmed,

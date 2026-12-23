@@ -251,3 +251,29 @@ func TestRunMigrationsAssignsLegacyHiddenEventsPerUser(t *testing.T) {
 		t.Fatalf("migration not idempotent, got %d rows", count)
 	}
 }
+
+func TestCreateAllAddsMealieLinkUnitsAsOne(t *testing.T) {
+	gdb, err := OpenSQLiteMemory()
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := CreateAll(gdb); err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Migrator().DropColumn(&models.MealieLink{}, "units"); err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Exec(`INSERT INTO mealie_links (id, mp_name, recipe_id) VALUES ('00000000-0000-0000-0000-000000000001', 'lime', 'a1')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateAll(gdb); err != nil {
+		t.Fatal(err)
+	}
+	var units []int
+	if err := gdb.Raw(`SELECT units FROM mealie_links`).Scan(&units).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(units) != 1 || units[0] != 1 {
+		t.Fatalf("units = %v", units)
+	}
+}

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { ChecklistItemRow, ChecklistItem } from '../ChecklistParts';
 
@@ -291,5 +291,55 @@ describe('ChecklistItemRow - recipe attribution', () => {
     expect(within(copyA).getByText('Save')).toBeInTheDocument();
     expect(within(copyB).queryByText('Save')).not.toBeInTheDocument();
     expect(within(copyB).getByText('Lemon')).toBeInTheDocument();
+  });
+});
+
+describe('ChecklistItemRow - recipe popover sizing', () => {
+  const title = 'Creamy Roasted Red Pepper Pasta';
+  const item: ChecklistItem = { ...baseItem, quantity: '2', recipes: [{ id: 'r1', title, count: 2 }] };
+  const originalWidth = window.innerWidth;
+
+  function openAt(innerWidth: number, chipLeft: number, chipTop = 100) {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth });
+    render(<Harness item={item} />);
+    const chip = screen.getByTestId('recipe-chip');
+    chip.getBoundingClientRect = () => ({ left: chipLeft, right: chipLeft + 100, top: chipTop, bottom: chipTop + 20, width: 100, height: 20, x: chipLeft, y: chipTop, toJSON: () => ({}) });
+    fireEvent.click(chip);
+    return screen.getByTestId('recipe-popover');
+  }
+
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
+  });
+
+  it('wraps long titles instead of truncating and keeps the count', () => {
+    const popover = openAt(390, 20);
+    const row = within(popover).getByText(`${title} ×2`);
+    expect(row.className).toContain('break-words');
+    expect(row.className).not.toContain('truncate');
+  });
+
+  it('is as wide as the viewport minus an 8px gutter each side on a phone', () => {
+    const popover = openAt(320, 200);
+    expect(popover.style.maxWidth).toBe('304px');
+    expect(popover.style.left).toBe('8px');
+  });
+
+  it('opens below and caps its height to the room under the chip', () => {
+    const popover = openAt(390, 20, 100)
+    expect(popover.style.top).toBe('126px')
+    expect(popover.style.maxHeight).toBe(`min(60vh, ${window.innerHeight - 120 - 14}px)`)
+  })
+
+  it('opens above when there is more room there, capped to the room above', () => {
+    const popover = openAt(390, 20, window.innerHeight - 60)
+    expect(popover.style.bottom).toBe('66px')
+    expect(popover.style.maxHeight).toBe(`min(60vh, ${window.innerHeight - 60 - 14}px)`)
+  })
+
+  it('caps the width on a wide viewport and keeps the right edge inside it', () => {
+    const popover = openAt(1200, 1190);
+    expect(popover.style.maxWidth).toBe('360px');
+    expect(popover.style.left).toBe('832px');
   });
 });

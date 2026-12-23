@@ -1,7 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { DayData } from '../types';
+import type { MealieRecipe } from '../api/client';
+import { linkHtml, lineRecipeIds, recipeMissing, recipeUrl, unlinkLine } from '../utils/mealieLink';
+import { matchRecipes } from './RecipeSuggestions';
 import { MealItem } from './MealItem';
 import { decodeHtmlEntities } from '../utils/html';
+import { splitHtmlLines, joinHtmlLines } from '../utils/htmlLines';
 import { exitEditAnchored } from '../utils/exitEditAnchored';
 import { getEditHighlight } from '../utils/editHighlightColors';
 import { RichTextEditor } from './RichTextEditor';
@@ -29,6 +33,15 @@ interface DayCardProps {
   holidayColor?: string;
   calendarColor?: string;
   editHighlightColor?: string;
+  mealie?: MealieLinking;
+}
+
+// suggest: offer recipes while typing (setting on and Mealie available).
+// Links and Unlink are shown regardless.
+export interface MealieLinking {
+  suggest: boolean;
+  recipes: MealieRecipe[];
+  publicUrl: string;
 }
 
 function formatTime(isoString: string): string {
@@ -62,26 +75,6 @@ const EVENT_COLORS: Record<string, { text: string; textDark: string; textStrong:
 
 function isHolidayEvent(event: { calendar_name?: string | null }): boolean {
   return event.calendar_name === 'US Holidays';
-}
-
-// Split HTML content into lines, preserving HTML tags within each line
-function splitHtmlLines(html: string): string[] {
-  // Replace <br>, <br/>, <br /> with newlines, then split
-  // Also handle <div> and <p> blocks which browsers sometimes use for new lines
-  const normalized = html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/div>\s*<div>/gi, '\n')
-    .replace(/<div>/gi, '\n')
-    .replace(/<\/div>/gi, '')
-    .replace(/<\/p>\s*<p[^>]*>/gi, '\n')
-    .replace(/<p[^>]*>/gi, '\n')
-    .replace(/<\/p>/gi, '');
-
-  return normalized.split('\n').filter(line => {
-    // Check if line has actual content (not just empty tags)
-    const textContent = line.replace(/<[^>]*>/g, '').trim();
-    return textContent.length > 0;
-  });
 }
 
 const AUTOSAVE_DEBOUNCE_MS = 1500;
@@ -132,6 +125,7 @@ export function DayCard({
   holidayColor = 'red',
   calendarColor = 'amber',
   editHighlightColor = 'emerald',
+  mealie,
 }: DayCardProps) {
   const normalizeNotes = (value?: string | null) => decodeHtmlEntities(value ?? '');
   const editHighlight = getEditHighlight(editHighlightColor);
@@ -181,6 +175,36 @@ export function DayCard({
 
   // Parse lines for display (now handles HTML)
   const lines = splitHtmlLines(notes);
+
+  const suggestOn = mealie?.suggest === true;
+  const mealieRecipes = mealie?.recipes;
+  const suggestRecipes = useMemo(
+    () => (suggestOn && mealieRecipes ? (text: string) => matchRecipes(text, mealieRecipes) : undefined),
+    [suggestOn, mealieRecipes]
+  );
+  const mealiePublicUrl = mealie?.publicUrl ?? '';
+  const linkRecipe = useCallback((r: MealieRecipe) => linkHtml(r, mealiePublicUrl), [mealiePublicUrl]);
+  const recipeName = useCallback((id: string) => mealieRecipes?.find(r => r.id === id)?.name, [mealieRecipes]);
+
+  // Current Mealie URLs of a line's recipes that are in the synced list.
+  const recipeUrlsFor = (line: string): Record<string, string | undefined> => {
+    const urls: Record<string, string | undefined> = {};
+    for (const id of lineRecipeIds(line)) {
+      const r = mealieRecipes?.find(x => x.id === id);
+      urls[id] = (r && recipeUrl(r, mealiePublicUrl)) || undefined;
+    }
+    return urls;
+  };
+  const missingRecipeIdsFor = (line: string) => lineRecipeIds(line).filter(id => recipeMissing(id, mealieRecipes));
+
+  // Works on the stored HTML: rejoining the decoded lines would turn escaped text into markup.
+  const unlinkMealRecipe = (index: number, id: string) => {
+    const stored = day.meal_note?.notes ?? '';
+    const next = joinHtmlLines(splitHtmlLines(stored).map((l, i) => (i === index ? unlinkLine(l, id) : l)));
+    if (next === stored) return;
+    setNotes(normalizeNotes(next));
+    onNotesChange(next);
+  };
 
   // Drag reorder for meal lines
   const mealContainerRef = useRef<HTMLDivElement>(null);
@@ -559,6 +583,9 @@ export function DayCard({
                   onBlur={handleBlur}
                   placeholder="Add meals..."
                   autoFocus={true}
+                  suggest={suggestRecipes}
+                  linkRecipe={linkRecipe}
+                  recipeName={recipeName}
                 />
               </div>
             ) : collapseHeight !== null ? (
@@ -626,6 +653,9 @@ export function DayCard({
                                 showItemizedColumn={false}
                                 compact={true}
                                 dragHandleMouseDown={getMealHandleMouseDown(i)}
+                                recipeUrls={recipeUrlsFor(line)}
+                                onUnlinkRecipe={id => unlinkMealRecipe(i, id)}
+                                missingRecipeIds={missingRecipeIdsFor(line)}
                               />
                             </div>
                           </div>
@@ -785,6 +815,9 @@ export function DayCard({
                 onBlur={handleBlur}
                 placeholder="Add meals for this day..."
                 autoFocus={true}
+                suggest={suggestRecipes}
+                linkRecipe={linkRecipe}
+                recipeName={recipeName}
               />
               {saveStatus !== 'idle' && (
                 <div className="text-xs text-gray-400 dark:text-gray-500 mt-2">
@@ -832,6 +865,9 @@ export function DayCard({
                           showHeader={i === 0}
                           showItemizedColumn={showItemizedColumn}
                           dragHandleMouseDown={getMealHandleMouseDown(i)}
+                          recipeUrls={recipeUrlsFor(line)}
+                          onUnlinkRecipe={id => unlinkMealRecipe(i, id)}
+                          missingRecipeIds={missingRecipeIdsFor(line)}
                         />
                         {showInsertAfter && <div className="h-0.5 bg-blue-500 rounded-sm" />}
                       </div>

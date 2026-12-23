@@ -33,6 +33,8 @@ vi.mock('../../api/client', async (importOriginal) => {
     ...actual,
     updateNotes: vi.fn(),
     toggleItemized: vi.fn(),
+    setItemizeAttribution: vi.fn(),
+    deleteGrocerySection: vi.fn(),
     addPantryItem: vi.fn(),
     updatePantryItem: vi.fn(),
     deletePantryItem: vi.fn(),
@@ -192,6 +194,72 @@ describe('useSync', () => {
       expect(mockToggleItemized).toHaveBeenCalledWith('2024-01-01', 0, true);
       expect(mockRemovePendingChange).toHaveBeenCalledWith(2);
     });
+  });
+
+  it('should sync itemize attribution changes when online', async () => {
+    mockUseOnlineStatus.mockReturnValue(true);
+    mockGetPendingChanges.mockResolvedValue([
+      { id: 9, type: 'grocery-itemize-attribution' as const, date: '', payload: { batch: 'b1', undone: true }, createdAt: Date.now() },
+    ]);
+    const { setItemizeAttribution } = await import('../../api/client');
+    vi.mocked(setItemizeAttribution).mockResolvedValue({ sections: [] });
+
+    renderHook(() => useSync());
+
+    await waitFor(() => {
+      expect(setItemizeAttribution).toHaveBeenCalledWith('b1', true);
+      expect(mockRemovePendingChange).toHaveBeenCalledWith(9);
+    });
+  });
+
+  it('drops a section delete the server refuses with a 4xx', async () => {
+    mockUseOnlineStatus.mockReturnValue(true);
+    mockGetPendingChanges.mockResolvedValue([
+      { id: 11, type: 'grocery-delete-section' as const, date: '', payload: { sectionId: 's2' }, createdAt: Date.now() },
+    ]);
+    const { deleteGrocerySection, ApiError } = await import('../../api/client');
+    vi.mocked(deleteGrocerySection).mockRejectedValue(new ApiError(400, 'Cannot delete section with items'));
+
+    renderHook(() => useSync());
+
+    await waitFor(() => {
+      expect(deleteGrocerySection).toHaveBeenCalledWith('s2');
+      expect(mockRemovePendingChange).toHaveBeenCalledWith(11);
+    });
+  });
+
+  it.each([408, 429])('keeps a section delete the server answered %i', async (status) => {
+    mockUseOnlineStatus.mockReturnValue(true);
+    mockGetPendingChanges.mockResolvedValue([
+      { id: 13, type: 'grocery-delete-section' as const, date: '', payload: { sectionId: 's2' }, createdAt: Date.now() },
+    ]);
+    const { deleteGrocerySection, ApiError } = await import('../../api/client');
+    vi.mocked(deleteGrocerySection).mockRejectedValue(new ApiError(status));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    renderHook(() => useSync());
+
+    await waitFor(() => expect(deleteGrocerySection).toHaveBeenCalledWith('s2'));
+    await new Promise(r => setTimeout(r, 20));
+    expect(mockRemovePendingChange).not.toHaveBeenCalledWith(13);
+    consoleErrorSpy.mockRestore();
+  });
+
+  it('keeps a section delete that failed without a 4xx', async () => {
+    mockUseOnlineStatus.mockReturnValue(true);
+    mockGetPendingChanges.mockResolvedValue([
+      { id: 12, type: 'grocery-delete-section' as const, date: '', payload: { sectionId: 's2' }, createdAt: Date.now() },
+    ]);
+    const { deleteGrocerySection } = await import('../../api/client');
+    vi.mocked(deleteGrocerySection).mockRejectedValue(new TypeError('Failed to fetch'));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    renderHook(() => useSync());
+
+    await waitFor(() => expect(deleteGrocerySection).toHaveBeenCalledWith('s2'));
+    await new Promise(r => setTimeout(r, 20));
+    expect(mockRemovePendingChange).not.toHaveBeenCalledWith(12);
+    consoleErrorSpy.mockRestore();
   });
 
   it('should handle sync errors gracefully', async () => {

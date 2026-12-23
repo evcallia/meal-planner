@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, ReactNode } from 'react';
 import { Settings } from '../hooks/useSettings';
+import { featureEnabled } from '../utils/featureEnabled';
 import { getCalendarCacheStatus, refreshCalendarCache, CalendarCacheStatus, getHiddenCalendarEvents, unhideCalendarEvent, HiddenCalendarEvent, sendTestPushNotification, getRecipeKeeperLists, getRecipeKeeperStatus, selectRecipeKeeperList, syncRecipeKeeperNow, setRecipeKeeperPaused, RecipeKeeperListOption, RecipeKeeperStatus } from '../api/client';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { isPushSupported, getPushSubscription, enablePush, disablePush } from '../utils/push';
@@ -51,6 +52,9 @@ interface SettingsModalProps {
   // Server is configured for photo import; gates the Import tab toggle and
   // its notification toggle.
   recipeImportAvailable?: boolean;
+  // Server has Mealie configured; gates the Mealie recipes toggle and sync button.
+  mealieAvailable?: boolean;
+  onSyncMealie?: () => Promise<boolean>;
 }
 
 interface EnrichedPendingChange extends PendingChange {
@@ -82,6 +86,7 @@ const typeLabels: Record<ChangeType, string> = {
   'grocery-add': 'Add to grocery list',
   'grocery-delete': 'Delete from grocery list',
   'grocery-edit': 'Edit grocery item',
+  'grocery-itemize-attribution': 'Grocery recipe titles',
   'grocery-clear': 'Clear grocery items',
   'grocery-reorder-sections': 'Reorder grocery sections',
   'grocery-reorder-items': 'Reorder grocery items',
@@ -233,6 +238,9 @@ async function enrichPendingChanges(changes: PendingChange[]): Promise<EnrichedP
         detail = gName + (edits.length ? ` — ${edits.join(', ')}` : '');
         break;
       }
+      case 'grocery-itemize-attribution':
+        detail = payload?.undone ? 'hide after undo' : 'show after redo';
+        break;
       case 'grocery-replace': {
         const gSections = payload?.sections as { name: string; items: unknown[] }[] | undefined;
         if (gSections) {
@@ -558,7 +566,7 @@ function RecipeKeeperSettings({ status, onStatusChange, onRefresh }: {
   );
 }
 
-export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDarkMode, accountName, onLogout, pendingCount, onClearPendingChanges, onFetchPendingChanges, onGetSyncErrors, onSkipPendingChange, recipeKeeperStatus, onRecipeKeeperStatusChange, onRefreshRecipeKeeperStatus, recipeImportAvailable = false }: SettingsModalProps) {
+export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDarkMode, accountName, onLogout, pendingCount, onClearPendingChanges, onFetchPendingChanges, onGetSyncErrors, onSkipPendingChange, recipeKeeperStatus, onRecipeKeeperStatusChange, onRefreshRecipeKeeperStatus, recipeImportAvailable = false, mealieAvailable = false, onSyncMealie }: SettingsModalProps) {
   const [cacheStatus, setCacheStatus] = useState<CalendarCacheStatus | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
@@ -572,6 +580,12 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
+  const [syncingMealie, setSyncingMealie] = useState(false);
+  const [mealieSyncError, setMealieSyncError] = useState(false);
+  // Turning the setting off (here or from another device) drops a stale sync error.
+  useEffect(() => {
+    if (settings.mealieRecipes !== true) setMealieSyncError(false);
+  }, [settings.mealieRecipes]);
 
   // The master notifications state is this device's push subscription
   useEffect(() => {
@@ -877,8 +891,8 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
                 ...(recipeImportAvailable ? [{ key: 'featureImport' as const, label: 'Import', description: 'Import recipes from photos into Mealie' }] : []),
               ];
               return features.map(({ key, label, description }) => {
-                const enabledCount = features.filter(f => settings[f.key] !== false).length;
-                const isOn = settings[key] !== false;
+                const enabledCount = features.filter(f => featureEnabled(settings, f.key)).length;
+                const isOn = featureEnabled(settings, key);
                 const isLastOn = isOn && enabledCount <= 1;
                 return (
                   <NotifyToggle
@@ -892,6 +906,33 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
                 );
               });
             })()}
+            {mealieAvailable && (
+              <>
+                <NotifyToggle
+                  label="Mealie recipes"
+                  description="Link meals to Mealie recipes and add their ingredients to the grocery list"
+                  checked={settings.mealieRecipes === true}
+                  onChange={() => onUpdate({ mealieRecipes: settings.mealieRecipes !== true })}
+                />
+                {settings.mealieRecipes === true && onSyncMealie && (
+                  <button
+                    type="button"
+                    disabled={syncingMealie}
+                    onClick={async () => {
+                      setSyncingMealie(true);
+                      setMealieSyncError(false);
+                      try { setMealieSyncError(!(await onSyncMealie())); } finally { setSyncingMealie(false); }
+                    }}
+                    className="text-sm text-blue-600 dark:text-blue-400 disabled:opacity-50"
+                  >
+                    {syncingMealie ? 'Syncing...' : 'Sync recipes now'}
+                  </button>
+                )}
+                {settings.mealieRecipes === true && mealieSyncError && (
+                  <p role="alert" className="text-sm text-red-600 dark:text-red-400">Could not sync recipes</p>
+                )}
+              </>
+            )}
           </div>
           </SettingsSection>
           <SettingsSection title="Appearance">

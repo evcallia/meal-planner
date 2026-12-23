@@ -125,8 +125,40 @@ func TestInboundCreatesSectionFromRKCategoryWhenMissing(t *testing.T) {
 		t.Fatal("Milk was not imported")
 	}
 	assertSectionName(t, db, milk.SectionID, fridge)
+	for item, want := range map[string]string{"cilantro": "Produce", "ginger": "Canned Goods & Soups", "milk": fridge} {
+		var d models.ItemDefault
+		if err := db.First(&d, "item_name = ?", item).Error; err != nil || d.SectionName == nil || *d.SectionName != want {
+			t.Errorf("%s default section = %v (%v), want %s", item, d.SectionName, err, want)
+		}
+	}
 	if err := db.First(&models.GrocerySection{}, "LOWER(name) = LOWER(?)", "Dairy").Error; err == nil {
 		t.Error("a Dairy section should not exist — item_defaults must take precedence over RK's category before it is ever created")
+	}
+}
+
+// A remembered section that is not on the list is created and used ahead of
+// RK's category; with no remembered section the category still applies.
+func TestInboundCreatesMissingRememberedSectionBeforeCategory(t *testing.T) {
+	db := testDB(t)
+	r := testReconciler(t, db)
+	db.Create(&models.GrocerySection{ID: models.NewID(), Name: "Dairy", Position: 0})
+	pantry := "Pantry"
+	db.Create(&models.ItemDefault{ItemName: "rice", SectionName: &pantry})
+	setCategory(t, db, "Rice", "Grains")
+	setCategory(t, db, "Beans", "Canned")
+
+	if _, err := r.ApplyInbound([]ShoppingListItem{rkItem("srv-1", "Rice"), rkItem("srv-2", "Beans")}); err != nil {
+		t.Fatalf("ApplyInbound: %v", err)
+	}
+	assertSectionName(t, db, itemByName(t, db, "Rice", false).SectionID, "Pantry")
+	assertSectionName(t, db, itemByName(t, db, "Beans", false).SectionID, "Canned")
+	if err := db.First(&models.GrocerySection{}, "LOWER(name) = LOWER(?)", "Grains").Error; err == nil {
+		t.Error("Grains must not be created when a remembered section exists")
+	}
+	var p models.GrocerySection
+	db.First(&p, "name = ?", "Pantry")
+	if p.Position != 1 {
+		t.Errorf("Pantry position = %d, want appended", p.Position)
 	}
 }
 

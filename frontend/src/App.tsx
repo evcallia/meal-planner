@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { CalendarView, resetCalendarSessionLoaded, markCalendarSessionLoaded } from './components/CalendarView';
 import { PantryPanel } from './components/PantryPanel';
 import { MealIdeasPanel } from './components/MealIdeasPanel';
-import { GroceryListView } from './components/GroceryListView';
+import { GroceryListView, type GroceryMealie } from './components/GroceryListView';
 import { ListsView } from './components/ListsView';
 import { PackingListsView } from './components/PackingListsView';
 import { RecipeImportView } from './components/RecipeImportView';
@@ -16,12 +16,15 @@ import { UpdateNotification } from './components/UpdateNotification';
 import { useSync } from './hooks/useSync';
 import { useDarkMode } from './hooks/useDarkMode';
 import { useSettings } from './hooks/useSettings';
+import { featureEnabled } from './utils/featureEnabled';
 import { useRealtime } from './hooks/useRealtime';
 import { useKeyboardOpen } from './hooks/useKeyboardOpen';
 import { useVisualViewportPin } from './hooks/useVisualViewportPin';
 import { useActivity } from './hooks/useActivity';
 import { useRecipeKeeperStatus } from './hooks/useRecipeKeeperStatus';
 import { useRecipeImportAvailable } from './hooks/useRecipeImportAvailable';
+import { useMealie, canSuggestRecipes } from './hooks/useMealie';
+import type { MealieLinking } from './components/DayCard';
 import { ensurePushSubscription } from './utils/push';
 import { claimStaleUpdate } from './utils/appUpdate';
 import { getCurrentUser, logout, getDays, getEvents, updateNotes, getGroceryList, getItemDefaults, getStores as getStoresAPI, getPantryList, getMealIdeas, getHiddenCalendarEvents, refreshCalendarCache, getTrackerLists, getPackingLists } from './api/client';
@@ -336,6 +339,7 @@ function MealsPage({
   unseenActivity,
   onShowActivity,
   updateAvailable,
+  mealie,
 }: {
   user: UserInfo;
   status: string;
@@ -345,6 +349,7 @@ function MealsPage({
   unseenActivity?: number;
   onShowActivity?: () => void;
   updateAvailable?: boolean;
+  mealie?: MealieLinking;
 }) {
   const isOnline = useOnlineStatus();
   const fabRef = useVisualViewportPin<HTMLDivElement>();
@@ -436,6 +441,7 @@ function MealsPage({
           holidayColor={settings.holidayColor}
           calendarColor={settings.calendarColor}
           editHighlightColor={settings.editHighlightColor}
+          mealie={mealie}
         />
       </main>
 
@@ -466,6 +472,7 @@ function GroceryPage({
   unseenActivity,
   onShowActivity,
   updateAvailable,
+  mealie,
 }: {
   user: UserInfo;
   status: string;
@@ -476,6 +483,7 @@ function GroceryPage({
   unseenActivity?: number;
   onShowActivity?: () => void;
   updateAvailable?: boolean;
+  mealie?: GroceryMealie;
 }) {
   return (
     <>
@@ -506,6 +514,7 @@ function GroceryPage({
             ...(updates.hideRecipes !== undefined ? { groceryHideRecipes: updates.hideRecipes } : {}),
             ...(updates.sortBy !== undefined ? { grocerySortBy: updates.sortBy } : {}),
           })}
+          mealie={mealie}
         />
       </main>
     </>
@@ -711,8 +720,19 @@ function AppContent() {
   // an all-off state (bad synced data) falls back to everything — the UI
   // guarantees at least one, but settings arrive from other devices too.
   const recipeImportAvailable = useRecipeImportAvailable(!!user);
+  const mealie = useMealie(!!user, settings.mealieRecipes === true);
+  const mealieLinking = useMemo<MealieLinking>(() => ({
+    suggest: canSuggestRecipes(settings.mealieRecipes, mealie.available),
+    recipes: mealie.recipes,
+    publicUrl: mealie.publicUrl,
+  }), [settings.mealieRecipes, mealie.available, mealie.recipes, mealie.publicUrl]);
+  const groceryMealie = useMemo<GroceryMealie>(() => ({
+    enabled: canSuggestRecipes(settings.mealieRecipes, mealie.available),
+    recipes: mealie.recipes,
+    sync: mealie.sync,
+  }), [settings.mealieRecipes, mealie.available, mealie.recipes, mealie.sync]);
   const availablePages = ALL_PAGES.filter(p => p !== 'recipe-import' || recipeImportAvailable === true);
-  const enabledPages = availablePages.filter(p => settings[PAGE_FEATURE_KEYS[p]] !== false);
+  const enabledPages = availablePages.filter(p => featureEnabled(settings, PAGE_FEATURE_KEYS[p]));
   const visiblePages = enabledPages.length > 0 ? enabledPages : availablePages;
 
   // If the current tab's feature was just disabled (possibly from another
@@ -1670,6 +1690,7 @@ function AppContent() {
             unseenActivity={showActivity ? 0 : activity.unseenCount + (recipeKeeperErrorActive ? 1 : 0)}
             onShowActivity={() => { activity.load(); setShowActivity(true); }}
             updateAvailable={updateAvailable}
+            mealie={mealieLinking}
           />
         </UndoProvider>
       )}
@@ -1690,6 +1711,7 @@ function AppContent() {
       {currentPage === 'grocery' && (
         <UndoProvider id="grocery">
           <GroceryPage
+            mealie={groceryMealie}
             user={user}
             status={status}
             pendingCount={pendingCount}
@@ -1774,6 +1796,8 @@ function AppContent() {
           onRecipeKeeperStatusChange={recipeKeeper.applyStatus}
           onRefreshRecipeKeeperStatus={recipeKeeper.refresh}
           recipeImportAvailable={recipeImportAvailable === true}
+          mealieAvailable={mealie.available === true}
+          onSyncMealie={() => mealie.sync(true)}
         />
       )}
 

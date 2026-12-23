@@ -957,3 +957,74 @@ export async function listRecipeImports(): Promise<RecipeImportJob[]> {
 export async function retryRecipeImport(id: string): Promise<void> {
   return fetchAPI<void>(`/recipe-imports/${encodeURIComponent(id)}/retry`, { method: 'POST' });
 }
+
+export interface MealieRecipe {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+export async function getMealieStatus(): Promise<{ enabled: boolean; public_url: string }> {
+  return fetchAPI<{ enabled: boolean; public_url: string }>('/mealie/status');
+}
+
+export async function listMealieRecipes(): Promise<MealieRecipe[]> {
+  return fetchAPI<MealieRecipe[]>('/mealie/recipes');
+}
+
+export async function syncMealieRecipes(force: boolean = false): Promise<{ synced: boolean; count: number }> {
+  return fetchAPI<{ synced: boolean; count: number }>(`/mealie/recipes/sync${force ? '?force=1' : ''}`, { method: 'POST' });
+}
+
+// labels[i] is lines[i]'s Mealie food label ("" for none); older servers omit it.
+// A recipe referenced by an ingredient line; error is 'not_found', 'failed', 'too_deep' or
+// 'too_many' when unread. hint is the referencing line; path names the sub-recipes above it.
+export interface MealieSubrecipe {
+  id: string;
+  name: string;
+  hint?: string;
+  path?: string[];
+  lines: string[];
+  labels?: string[];
+  quantities?: number[];
+  error?: string;
+}
+
+// quantities: a whole-item count per line, 0 when the line carries none.
+export interface MealieIngredients {
+  lines: string[];
+  labels?: string[];
+  quantities?: number[];
+  subrecipes?: MealieSubrecipe[];
+}
+
+// ref: the id is a referenced recipe, which may not be in the synced table.
+export async function getMealieIngredients(id: string, opts?: { ref?: boolean }): Promise<MealieIngredients> {
+  const q = opts?.ref ? '?ref=1' : '';
+  return fetchAPI<MealieIngredients>(`/mealie/recipes/${encodeURIComponent(id)}/ingredients${q}`);
+}
+
+// created/bumped/marked/batch are what undo reverses; marked holds only the meal lines that exist.
+export interface ItemizeResult {
+  sections: GrocerySection[];
+  created: string[];
+  bumped: { id: string; previous_quantity: string | null }[];
+  marked: { date: string; line_index: number; was_itemized: boolean }[];
+  // Names the recipe attribution this request added.
+  batch: string;
+  // Sections created to hold new rows; optional for older servers.
+  created_sections?: string[];
+}
+
+// Hides (undone) or restores the recipe attribution one itemize added.
+export async function setItemizeAttribution(batch: string, undone: boolean): Promise<{ sections: GrocerySection[] }> {
+  return fetchAPI<{ sections: GrocerySection[] }>(`/grocery/itemize/${batch}`, { method: 'PATCH', body: JSON.stringify({ undone }) });
+}
+
+export async function itemizeGroceries(body: {
+  // quantity: units to add, omitted for one.
+  items: { name: string; recipe_id: string; recipe_name: string; category?: string; quantity?: number }[];
+  meals: { date: string; line_index: number }[];
+}): Promise<ItemizeResult> {
+  return fetchAPI<ItemizeResult>('/grocery/itemize', { method: 'POST', body: JSON.stringify(body) });
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"mealplanner/internal/grocery"
 	"mealplanner/internal/httpx"
 	"mealplanner/internal/models"
 	"mealplanner/internal/push"
@@ -74,17 +75,7 @@ func (a *App) recipeKeeperKick() {
 // upsertSectionDefault mirrors grocery._upsert_section_default: remember the
 // section an item was placed in (leaves store_id untouched).
 func upsertSectionDefault(db *gorm.DB, itemName, sectionName string) error {
-	normalized := strings.ToLower(strings.TrimSpace(itemName))
-	var def models.ItemDefault
-	err := db.Where("item_name = ?", normalized).First(&def).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return db.Create(&models.ItemDefault{ItemName: normalized, SectionName: &sectionName}).Error
-	}
-	if err != nil {
-		return err
-	}
-	def.SectionName = &sectionName
-	return db.Save(&def).Error
+	return grocery.UpsertSectionDefault(db, itemName, sectionName)
 }
 
 // storeDefaultFor returns the remembered store for an item name, if any.
@@ -301,6 +292,7 @@ func (a *App) handleReplaceGrocery(w http.ResponseWriter, r *http.Request, _ *se
 		httpx.WriteError(w, err)
 		return
 	}
+	a.relinkMealie(nil)
 
 	sections, err := a.loadGrocerySections()
 	if err != nil {
@@ -343,11 +335,18 @@ func (a *App) handleUpdateGrocerySection(w http.ResponseWriter, r *http.Request,
 		httpx.Detail(w, http.StatusNotFound, "Section not found")
 		return
 	}
+	oldName := section.Name
 	section.Name = strings.TrimSpace(payload.Name)
-	// Targeted update — Save() on a struct with preloaded Items upserts the
-	// association and resurrects concurrently-deleted items.
-	if err := a.DB.Model(&models.GrocerySection{}).Where("id = ?", section.ID).
-		Update("name", section.Name).Error; err != nil {
+	err = a.DB.Transaction(func(tx *gorm.DB) error {
+		// Targeted update — Save() on a struct with preloaded Items upserts the
+		// association and resurrects concurrently-deleted items.
+		if err := tx.Model(&models.GrocerySection{}).Where("id = ?", section.ID).
+			Update("name", section.Name).Error; err != nil {
+			return err
+		}
+		return renameSectionDefaults(tx, oldName, section.Name)
+	})
+	if err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
@@ -355,6 +354,23 @@ func (a *App) handleUpdateGrocerySection(w http.ResponseWriter, r *http.Request,
 		"action": "section-renamed", "sectionId": section.ID.String(), "name": section.Name,
 	}, r)
 	httpx.WriteJSON(w, 200, a.grocerySectionJSON(&section))
+}
+
+// renameSectionDefaults points item defaults remembering oldName (any case) at
+// newName, unless another section still carries oldName.
+func renameSectionDefaults(tx *gorm.DB, oldName, newName string) error {
+	key := strings.ToLower(strings.TrimSpace(oldName))
+	if key == strings.ToLower(newName) {
+		return nil
+	}
+	var others int64
+	if err := tx.Model(&models.GrocerySection{}).
+		Where("LOWER(TRIM(name)) = ?", key).Count(&others).Error; err != nil || others > 0 {
+		return err
+	}
+	return tx.Model(&models.ItemDefault{}).
+		Where("LOWER(TRIM(section_name)) = ?", key).
+		Update("section_name", newName).Error
 }
 
 func (a *App) handleDeleteGrocerySection(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
@@ -563,7 +579,7 @@ func (a *App) handleUpdateGroceryItem(w http.ResponseWriter, r *http.Request, _ 
 	}
 	oldName := item.Name
 	oldChecked := item.Checked
-	oldQty := recipekeeper.QuantityOf(&item)
+	oldQty := grocery.QuantityOf(&item)
 	// Write only the columns this PATCH actually changes — full-row writes
 	// let concurrent PATCHes of disjoint fields clobber each other, and a
 	// no-op must not bump updated_at (drives checked-item ordering).
@@ -596,7 +612,7 @@ func (a *App) handleUpdateGroceryItem(w http.ResponseWriter, r *http.Request, _ 
 		}
 		if (newQuantity == nil) != (item.Quantity == nil) ||
 			(newQuantity != nil && *newQuantity != *item.Quantity) {
-			newQty := recipekeeper.QuantityOf(&models.GroceryItem{Quantity: newQuantity})
+			newQty := grocery.QuantityOf(&models.GroceryItem{Quantity: newQuantity})
 			// QuantityOf treats anything that isn't a clean positive integer
 			// (nil/empty included) as "1" — so a freeform value like "2 lbs"
 			// or "2.0" would otherwise look like a decrease from any oldQty
@@ -674,6 +690,7 @@ func (a *App) handleUpdateGroceryItem(w http.ResponseWriter, r *http.Request, _ 
 	// doc comment). That row exists in the database now but no client has
 	// been told about it; the broadcast below must not claim otherwise.
 	consumeTouchedSecondRow := false
+	retargetMealieLinks(a.DB, keyOf(oldName, oldChecked), keyOf(item.Name, item.Checked))
 	if a.RecipeKeeper != nil {
 		// Links are keyed by (name, checked) — Meal Planner mutates the row
 		// in place, so renaming or checking must retarget any link to follow
@@ -698,6 +715,9 @@ func (a *App) handleUpdateGroceryItem(w http.ResponseWriter, r *http.Request, _ 
 			a.DB.Where("id = ?", itemID).First(&item)
 		}
 	}
+
+	// ConsumeUnits may have deleted the row or created its checked sibling.
+	a.relinkMealie([]rowKey{keyOf(oldName, oldChecked), keyOf(item.Name, item.Checked), keyOf(item.Name, true)})
 
 	// Check/uncheck and renames get precise phrasing; the generic derivation
 	// ("updated X") covers quantity/store tweaks.
@@ -802,6 +822,8 @@ func (a *App) handleAddGroceryItem(w http.ResponseWriter, r *http.Request, _ *se
 		httpx.WriteError(w, err)
 		return
 	}
+	// Re-attaches links kept from a deleted row of the same name (undo of a delete).
+	a.relinkMealie([]rowKey{keyOf(item.Name, item.Checked)})
 	a.broadcast("grocery.updated", J{
 		"action": "item-added", "sectionId": item.SectionID.String(), "item": a.groceryItemJSON(&item),
 	}, r)
@@ -897,6 +919,7 @@ func (a *App) handleDeleteGroceryItem(w http.ResponseWriter, r *http.Request, _ 
 		httpx.WriteError(w, err)
 		return
 	}
+	a.relinkMealie([]rowKey{keyOf(item.Name, item.Checked)})
 	a.broadcast("grocery.updated", J{
 		"action": "item-deleted", "sectionId": sectionID.String(), "itemId": itemID.String(),
 		"pushDetail": "removed “" + item.Name + "”",
@@ -946,6 +969,7 @@ func (a *App) handleClearGroceryItems(w http.ResponseWriter, r *http.Request, _ 
 			}
 		}
 	}
+	a.relinkMealie(nil)
 	sections, err := a.loadGrocerySections()
 	if err != nil {
 		httpx.WriteError(w, err)

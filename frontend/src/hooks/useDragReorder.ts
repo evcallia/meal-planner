@@ -254,6 +254,22 @@ export function useDragReorder({ onReorder, containerRef, onDragStart, onDragEnd
     }
   }, [containerRef]);
 
+  // Ends a drag without committing a move or drop.
+  const abortDrag = useCallback(() => {
+    const ref = internalRef.current;
+    if (ref.timer) { clearTimeout(ref.timer); ref.timer = null; }
+    if (ref.ghostEl && ref.ghostEl.parentNode) ref.ghostEl.parentNode.removeChild(ref.ghostEl);
+    ref.ghostEl = null;
+    if (ref.touchMoveCleanup) { ref.touchMoveCleanup(); ref.touchMoveCleanup = null; }
+    if (ref.autoScrollRaf) { cancelAnimationFrame(ref.autoScrollRaf); ref.autoScrollRaf = 0; }
+    const wasDragging = ref.phase === 'dragging';
+    ref.phase = 'idle';
+    if (wasDragging) {
+      setDragState({ isDragging: false, dragIndex: null, overIndex: null, itemHeight: 0 });
+      onDragEndRef.current?.();
+    }
+  }, []);
+
   // Touch handlers (long-press to drag)
   const getDragHandlers = useCallback((index: number) => ({
     onTouchStart: (_e: React.TouchEvent) => {
@@ -305,7 +321,10 @@ export function useDragReorder({ onReorder, containerRef, onDragStart, onDragEnd
         ref.phase = 'idle';
       }
     },
-  }), [beginDrag, moveDrag, finishDrag]);
+
+    // iOS ends a touch with touchcancel (no touchend) when it opens a link preview.
+    onTouchCancel: () => { abortDrag(); },
+  }), [beginDrag, moveDrag, finishDrag, abortDrag]);
 
   // Mouse handler for drag handle (desktop — immediate drag, no long press)
   const getHandleMouseDown = useCallback((index: number) => {

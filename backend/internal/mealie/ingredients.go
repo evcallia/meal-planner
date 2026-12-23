@@ -1,0 +1,194 @@
+package mealie
+
+import (
+	"math"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// RawIngredient is the subset of a Mealie recipeIngredient used to build a line.
+type RawIngredient struct {
+	Note     string   `json:"note"`
+	Display  string   `json:"display"`
+	Title    string   `json:"title"`
+	Quantity *float64 `json:"quantity"`
+	Unit     *Unit    `json:"unit"`
+	Food     *Food    `json:"food"`
+	// ReferencedRecipe makes the line stand for another recipe's ingredients.
+	ReferencedRecipe *RecipeRef `json:"referencedRecipe"`
+}
+
+// RecipeRef is the part of a referenced recipe used to fetch it.
+type RecipeRef struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// key is what GET /api/recipes/{slug} accepts: the id, else the slug.
+func (r *RecipeRef) key() string {
+	if r == nil {
+		return ""
+	}
+	if id := strings.TrimSpace(r.ID); id != "" {
+		return id
+	}
+	return strings.TrimSpace(r.Slug)
+}
+
+// Food is a parsed ingredient's food; Label is its shopping category, if set.
+type Food struct {
+	Name  string `json:"name"`
+	Label *Label `json:"label"`
+}
+
+// Unit is a parsed ingredient's unit.
+type Unit struct {
+	Name               string  `json:"name"`
+	PluralName         string  `json:"pluralName"`
+	Abbreviation       string  `json:"abbreviation"`
+	PluralAbbreviation string  `json:"pluralAbbreviation"`
+	Aliases            []Alias `json:"aliases"`
+}
+
+// Alias is another name for a unit.
+type Alias struct {
+	Name string `json:"name"`
+}
+
+// Label is a Mealie food label.
+type Label struct {
+	Name string `json:"name"`
+}
+
+// Line is one ingredient line, its food's label ("" when none) and the
+// whole-item count to buy (0 when none is carried).
+type Line struct {
+	Text     string
+	Label    string
+	Quantity int
+}
+
+// IngredientLines turns Mealie ingredients into lines. A parsed ingredient
+// (a food with a name) becomes the food name plus its count (see itemCount);
+// a nameless food keeps Display, otherwise Note holds the raw text. Title is
+// a section label and is ignored, as is a line that references a recipe (see
+// ExpandIngredients); a reference with no id or slug falls back to Display.
+func IngredientLines(ings []RawIngredient) []Line {
+	out := []Line{}
+	for _, ing := range ings {
+		if ing.ReferencedRecipe.key() != "" {
+			continue
+		}
+		if ing.Food != nil && strings.TrimSpace(ing.Food.Name) != "" {
+			l := Line{Text: titleCase(ing.Food.Name), Quantity: itemCount(ing)}
+			if ing.Food.Label != nil {
+				l.Label = strings.TrimSpace(ing.Food.Label.Name)
+			}
+			out = append(out, l)
+			continue
+		}
+		line := strings.TrimSpace(ing.Note)
+		if ing.Food != nil && strings.TrimSpace(ing.Display) != "" {
+			line = strings.TrimSpace(ing.Display)
+		}
+		if line == "" && ing.ReferencedRecipe != nil {
+			line = strings.TrimSpace(ing.Display)
+		}
+		if line == "" || isAllCapsHeader(line) {
+			continue
+		}
+		l := Line{Text: line}
+		if ing.Food != nil && ing.Food.Label != nil {
+			l.Label = strings.TrimSpace(ing.Food.Label.Name)
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// countUnits are units that name whole items to buy, singular and plural.
+// Clove and stalk are parts of an item (garlic, celery), so they carry no count.
+var countUnits = map[string]bool{}
+
+func init() {
+	for _, u := range []string{
+		"can", "jar", "head", "bunch", "package", "pkg", "bag", "box", "bottle",
+		"loaf", "container", "block", "ear", "link", "fillet", "piece",
+	} {
+		countUnits[u] = true
+		countUnits[u+"s"] = true
+	}
+	for _, u := range []string{"bunches", "boxes", "loaves"} {
+		countUnits[u] = true
+	}
+}
+
+// itemCount is the quantity rounded up when it counts whole items (no unit,
+// or a count unit), else 0. Mealie stores an unknown quantity as 0.
+func itemCount(ing RawIngredient) int {
+	if ing.Quantity == nil || !(*ing.Quantity > 0) || math.IsInf(*ing.Quantity, 0) {
+		return 0
+	}
+	if ing.Unit != nil && !isCountUnit(ing.Unit) {
+		return 0
+	}
+	// The epsilon keeps float noise (2.0000001) from rounding up a whole count.
+	q := math.Ceil(*ing.Quantity - 1e-9)
+	if q > math.MaxInt32 {
+		return 0
+	}
+	return int(q)
+}
+
+// isCountUnit reports a unit with no names, or any name in countUnits.
+func isCountUnit(u *Unit) bool {
+	names := []string{u.Name, u.PluralName, u.Abbreviation, u.PluralAbbreviation}
+	for _, a := range u.Aliases {
+		names = append(names, a.Name)
+	}
+	named := false
+	for _, n := range names {
+		n = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".")
+		if n == "" {
+			continue
+		}
+		named = true
+		if countUnits[n] {
+			return true
+		}
+	}
+	return !named
+}
+
+// minorWords stay lowercase in a title unless they come first.
+var minorWords = map[string]bool{"a": true, "an": true, "and": true, "as": true, "for": true, "in": true, "of": true, "on": true, "or": true, "the": true, "to": true, "with": true}
+
+// titleCase uppercases the first letter of each word; the rest of a word is kept ("BBQ sauce" → "BBQ Sauce").
+func titleCase(s string) string {
+	words := strings.Fields(s)
+	for i, w := range words {
+		if i > 0 && minorWords[strings.ToLower(w)] {
+			words[i] = strings.ToLower(w)
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(w)
+		words[i] = string(unicode.ToUpper(r)) + w[size:]
+	}
+	return strings.Join(words, " ")
+}
+
+// isAllCapsHeader reports a line with letters and no lowercase ("CRUMB TOPPING").
+func isAllCapsHeader(s string) bool {
+	hasUpper := false
+	for _, r := range s {
+		if unicode.IsLower(r) {
+			return false
+		}
+		if unicode.IsUpper(r) {
+			hasUpper = true
+		}
+	}
+	return hasUpper
+}

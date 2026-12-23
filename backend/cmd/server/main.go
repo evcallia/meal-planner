@@ -203,6 +203,14 @@ func main() {
 		}
 	}
 
+	// Mealie recipe names for meal linking.
+	var mealieClient *mealie.Client
+	if settings.MealieConfigured() {
+		mealieClient = mealie.New(settings.MealieURL, settings.MealieToken, nil)
+		application.Mealie = mealieClient
+		application.MealiePublicURL = settings.MealiePublicURL
+	}
+
 	// Photo recipe import: files finished jobs into Mealie.
 	var cancelRecipeImport context.CancelFunc
 	if !settings.RecipeImportConfigured() {
@@ -218,7 +226,7 @@ func main() {
 			application.MealiePublicURL = settings.MealiePublicURL
 			riProc := &processor.Processor{
 				Store:          recipeimport.Store{Root: settings.RecipeImportDir},
-				Mealie:         mealie.New(settings.MealieURL, settings.MealieToken, nil),
+				Mealie:         mealieClient,
 				PublicURL:      settings.MealiePublicURL,
 				Interval:       3 * time.Second,
 				MaxMealieTries: 5,

@@ -3,12 +3,16 @@ package mealie
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -450,5 +454,155 @@ func TestUpdateRecipeKeepsServerName(t *testing.T) {
 	m := putBody(t, f)
 	if m["name"] != "Lamb Burgers (1)" || m["slug"] != "lamb-burgers-1" || m["id"] != "id-1" || m["groupId"] != "g" {
 		t.Fatalf("server-owned fields overwritten: %v", m)
+	}
+}
+
+func TestListRecipesPages(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("page") {
+		case "1":
+			w.Write([]byte(`{"page":1,"per_page":200,"total":3,"total_pages":2,"items":[{"id":"a","slug":"tacos","name":"Tacos"},{"id":"b","slug":"soup","name":"Soup"}]}`))
+		case "2":
+			w.Write([]byte(`{"page":2,"per_page":200,"total":3,"total_pages":2,"items":[{"id":"c","slug":"pie","name":"Pie"}]}`))
+		default:
+			w.WriteHeader(400)
+		}
+	}}
+	c := New(f.server(t).URL, "tok", nil)
+	got, err := c.ListRecipes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []RecipeSummary{{"a", "tacos", "Tacos"}, {"b", "soup", "Soup"}, {"c", "pie", "Pie"}}
+	if len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("got %v want %v", got, want)
+	}
+	if len(f.reqs) != 2 || f.reqs[0].Auth != "Bearer tok" || !strings.Contains(f.reqs[0].Query, "perPage=200") {
+		t.Fatalf("reqs %+v", f.reqs)
+	}
+}
+
+func TestListRecipesMissingTotalPages(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("page") {
+		case "1":
+			items := make([]string, listPageSize)
+			for i := range items {
+				items[i] = fmt.Sprintf(`{"id":"i%d","slug":"s%d","name":"N%d"}`, i, i, i)
+			}
+			w.Write([]byte(`{"items":[` + strings.Join(items, ",") + `]}`))
+		case "2":
+			w.Write([]byte(`{"items":[{"id":"z","slug":"zz","name":"Zz"}]}`))
+		default:
+			w.WriteHeader(400)
+		}
+	}}
+	c := New(f.server(t).URL, "tok", nil)
+	got, err := c.ListRecipes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != listPageSize+1 || got[listPageSize].ID != "z" {
+		t.Fatalf("got %d recipes", len(got))
+	}
+	if len(f.reqs) != 2 || !strings.Contains(f.reqs[0].Query, "orderBy=name&orderDirection=asc") {
+		t.Fatalf("reqs %+v", f.reqs)
+	}
+}
+
+func TestListRecipesPageCap(t *testing.T) {
+	var page strings.Builder
+	page.WriteString(`{"items":[`)
+	for i := 0; i < listPageSize; i++ {
+		if i > 0 {
+			page.WriteString(",")
+		}
+		fmt.Fprintf(&page, `{"id":"i%d","slug":"s%d","name":"N%d"}`, i, i, i)
+	}
+	page.WriteString(`]}`)
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(page.String()))
+	}}
+	c := New(f.server(t).URL, "tok", nil)
+	if got, err := c.ListRecipes(context.Background()); err == nil || got != nil {
+		t.Fatalf("want error and no partial list, got %d recipes, err %v", len(got), err)
+	}
+	if len(f.reqs) != maxListPages {
+		t.Fatalf("requests = %d", len(f.reqs))
+	}
+}
+
+func TestRecipeIngredientsParsesRecipe(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		if r.URL.Path != "/api/recipes/tacos" {
+			w.WriteHeader(404)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"recipeIngredient":[
+			{"note":"diced","display":"1 red pepper diced","quantity":1,"food":{"name":"red pepper","label":{"name":"Produce"}}},
+			{"note":"Salt","display":"Salt","food":null},
+			{"quantity":2,"unit":{"name":"Can","pluralName":"Cans","abbreviation":""},"food":{"name":"tomatoes"}},
+			{"quantity":1.5,"unit":{"name":"cup","abbreviation":"c"},"food":{"name":"flour"}},
+			{"title":"Sauce","note":"","display":""}]}`))
+	}}
+	c := New(f.server(t).URL, "tok", nil)
+	got, err := c.RecipeIngredients(context.Background(), "tacos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Line{{Text: "Red Pepper", Label: "Produce", Quantity: 1}, {Text: "Salt"}, {Text: "Tomatoes", Quantity: 2}, {Text: "Flour"}}
+	if !reflect.DeepEqual(got.Lines, want) || len(got.Subrecipes) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestRecipeIngredientsFollowsReferencedRecipe(t *testing.T) {
+	var paths []string
+	f := &fake{h: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/recipes/salad":
+			w.Write([]byte(`{"id":"s1","slug":"salad","name":"Salad","recipeIngredient":[
+				{"note":"Lettuce","food":null,"referencedRecipe":null},
+				{"note":"use the dressing","quantity":1,"referencedRecipe":{"id":"d1","slug":"dressing","name":"Dressing"}},
+				{"note":"croutons","referencedRecipe":{"id":"gone1","slug":"croutons","name":"Croutons"}}]}`))
+		case "/api/recipes/d1":
+			w.Write([]byte(`{"id":"d1","slug":"dressing","name":"Dressing","recipeIngredient":[
+				{"note":"","display":"Olive oil","food":{"name":"olive oil","label":{"name":"Pantry"}}}]}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}}
+	c := New(f.server(t).URL, "tok", nil)
+	got, err := c.RecipeIngredients(context.Background(), "salad")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Ingredients{
+		Lines: []Line{{Text: "Lettuce"}},
+		Subrecipes: []Subrecipe{
+			{ID: "d1", Name: "Dressing", Hint: "use the dressing", Path: []string{}, Lines: []Line{{Text: "Olive Oil", Label: "Pantry"}}},
+			{ID: "gone1", Name: "Croutons", Hint: "croutons", Path: []string{}, Lines: []Line{}, Err: SubNotFound},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v", got)
+	}
+	sort.Strings(paths)
+	if !reflect.DeepEqual(paths, []string{"/api/recipes/d1", "/api/recipes/gone1", "/api/recipes/salad"}) {
+		t.Errorf("paths = %v", paths)
+	}
+}
+
+func TestRecipeIngredientsTopLevel404IsError(t *testing.T) {
+	f := &fake{h: func(w http.ResponseWriter, _ *http.Request, _ []byte) { w.WriteHeader(404) }}
+	c := New(f.server(t).URL, "tok", nil)
+	if _, err := c.RecipeIngredients(context.Background(), "nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v", err)
 	}
 }

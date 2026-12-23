@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { flushSync } from 'react-dom';
 import { CalendarEvent, DayData } from '../types';
-import { DayCard } from './DayCard';
+import { DayCard, type MealieLinking } from './DayCard';
 import { getDays, getEvents, updateNotes, toggleItemized, hideCalendarEvent, unhideCalendarEvent, getHiddenCalendarEvents } from '../api/client';
 import {
   saveLocalNote,
@@ -25,6 +25,7 @@ import { useUndo } from '../contexts/UndoContext';
 import { scrollToElementWithOffset } from '../utils/scroll';
 import { isPerfEnabled, logDuration, logRenderDuration, perfNow } from '../utils/perf';
 import { decodeHtmlEntities } from '../utils/html';
+import { splitHtmlLines, joinHtmlLines } from '../utils/htmlLines';
 
 function formatDate(date: Date): string {
   // Use local date to avoid timezone issues (toISOString uses UTC)
@@ -38,30 +39,6 @@ function addDays(date: Date, days: number): Date {
   const result = new Date(date);
   result.setDate(result.getDate() + days);
   return result;
-}
-
-// Split HTML content into lines (same as DayCard)
-function splitHtmlLines(html: string): string[] {
-  const normalized = html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/div>\s*<div>/gi, '\n')
-    .replace(/<div>/gi, '\n')
-    .replace(/<\/div>/gi, '')
-    .replace(/<\/p>\s*<p[^>]*>/gi, '\n')
-    .replace(/<p[^>]*>/gi, '\n')
-    .replace(/<\/p>/gi, '');
-
-  return normalized.split('\n').filter(line => {
-    const textContent = line.replace(/<[^>]*>/g, '').trim();
-    return textContent.length > 0;
-  });
-}
-
-// Join lines back into HTML format
-function joinHtmlLines(lines: string[]): string {
-  if (lines.length === 0) return '';
-  if (lines.length === 1) return lines[0];
-  return lines.map((line, i) => i === 0 ? line : `<div>${line}</div>`).join('');
 }
 
 function ensureCalendarEventId(event: CalendarEvent | LocalCalendarEvent): CalendarEvent {
@@ -151,6 +128,7 @@ interface CalendarViewProps {
   holidayColor?: string;
   calendarColor?: string;
   editHighlightColor?: string;
+  mealie?: MealieLinking;
 }
 
 // Track which date ranges have finished loading events
@@ -158,7 +136,7 @@ type EventsLoadState = 'loading' | 'loaded' | 'error';
 
 let _liveDaysDispatch: React.Dispatch<React.SetStateAction<DayData[]>> | null = null;
 
-export function CalendarView({ onTodayRefReady, showItemizedColumn = true, compactView = false, showAllEvents = false, showHolidays = true, holidayColor = 'red', calendarColor = 'amber', editHighlightColor = 'emerald' }: CalendarViewProps) {
+export function CalendarView({ onTodayRefReady, showItemizedColumn = true, compactView = false, showAllEvents = false, showHolidays = true, holidayColor = 'red', calendarColor = 'amber', editHighlightColor = 'emerald', mealie }: CalendarViewProps) {
   // days = what's displayed in the UI
   const [days, _setDays] = useState<DayData[]>([]);
   _liveDaysDispatch = _setDays;
@@ -1536,6 +1514,7 @@ export function CalendarView({ onTodayRefReady, showItemizedColumn = true, compa
             holidayColor={holidayColor}
             calendarColor={calendarColor}
             editHighlightColor={editHighlightColor}
+            mealie={mealie}
           />
         </div>
       ))}

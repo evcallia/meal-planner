@@ -86,9 +86,10 @@ export function useTabReorder({ tabIds, stripRef, onReorder, longPressMs = 250 }
     rafRef.current = requestAnimationFrame(autoScroll);
   }, [stripRef, hitTest]);
 
-  const endDrag = useCallback(() => {
+  const finishDrag = useCallback((commit: boolean) => {
     document.removeEventListener('pointermove', onDragMove);
-    document.removeEventListener('pointerup', endDrag);
+    document.removeEventListener('pointerup', endDragRef.current);
+    document.removeEventListener('pointercancel', cancelDragRef.current);
     document.removeEventListener('touchmove', preventDefaultTouch);
     if (rafRef.current != null) { cancelAnimationFrame(rafRef.current); rafRef.current = null; }
 
@@ -102,10 +103,19 @@ export function useTabReorder({ tabIds, stripRef, onReorder, longPressMs = 250 }
     setTimeout(() => { justDraggedRef.current = false; }, 60);
 
     const before = tabIdsRef.current;
-    if (order && order.some((id, i) => id !== before[i])) {
+    if (commit && order && order.some((id, i) => id !== before[i])) {
       onReorderRef.current(order);
     }
   }, [onDragMove]);
+
+  // Stable listener identities for add/removeEventListener.
+  const endDrag = useCallback(() => finishDrag(true), [finishDrag]);
+  // iOS ends a gesture with pointercancel when it takes over the touch.
+  const cancelDrag = useCallback(() => finishDrag(false), [finishDrag]);
+  const endDragRef = useRef(endDrag);
+  endDragRef.current = endDrag;
+  const cancelDragRef = useRef(cancelDrag);
+  cancelDragRef.current = cancelDrag;
 
   const beginDrag = useCallback((id: string) => {
     draggingRef.current = true;
@@ -121,9 +131,10 @@ export function useTabReorder({ tabIds, stripRef, onReorder, longPressMs = 250 }
     }
     document.addEventListener('pointermove', onDragMove);
     document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', cancelDrag);
     document.addEventListener('touchmove', preventDefaultTouch, { passive: false });
     rafRef.current = requestAnimationFrame(autoScroll);
-  }, [stripRef, onDragMove, endDrag, autoScroll]);
+  }, [stripRef, onDragMove, endDrag, cancelDrag, autoScroll]);
 
   const onPointerDown = useCallback((e: React.PointerEvent, id: string) => {
     pressStartRef.current = { x: e.clientX, y: e.clientY };
@@ -141,6 +152,10 @@ export function useTabReorder({ tabIds, stripRef, onReorder, longPressMs = 250 }
     }
   }, []);
 
+  const onPointerCancel = useCallback(() => {
+    if (pressTimerRef.current) { clearTimeout(pressTimerRef.current); pressTimerRef.current = null; }
+  }, []);
+
   const onPointerUp = useCallback(() => {
     if (pressTimerRef.current) { clearTimeout(pressTimerRef.current); pressTimerRef.current = null; }
   }, []);
@@ -152,15 +167,17 @@ export function useTabReorder({ tabIds, stripRef, onReorder, longPressMs = 250 }
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
     document.removeEventListener('pointermove', onDragMove);
     document.removeEventListener('pointerup', endDrag);
+    document.removeEventListener('pointercancel', cancelDrag);
     document.removeEventListener('touchmove', preventDefaultTouch);
-  }, [onDragMove, endDrag]);
+  }, [onDragMove, endDrag, cancelDrag]);
 
   /** Spread onto each tab button, alongside `data-tab-id={id}`. */
   const tabHandlers = useCallback((id: string) => ({
     onPointerDown: (e: React.PointerEvent) => onPointerDown(e, id),
     onPointerMove,
     onPointerUp,
-  }), [onPointerDown, onPointerMove, onPointerUp]);
+    onPointerCancel,
+  }), [onPointerDown, onPointerMove, onPointerUp, onPointerCancel]);
 
   return {
     /** The tab currently picked up (style it as lifted). */

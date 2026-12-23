@@ -4,6 +4,7 @@
 package textutil
 
 import (
+	"html"
 	"regexp"
 	"strings"
 	"unicode"
@@ -32,7 +33,54 @@ var (
 	rePOpen    = regexp.MustCompile(`(?i)<p[^>]*>`)
 	rePClose   = regexp.MustCompile(`(?i)</p>`)
 	reTags     = regexp.MustCompile(`<[^>]*>`)
+	reAnchor   = regexp.MustCompile(`(?i)<a\b([^>]*)>`)
+	reClass    = regexp.MustCompile(`(?:^|\s)class="([^"]*)"`)
+	reRecipeID = regexp.MustCompile(`^mr-([A-Za-z0-9-]+)$`)
 )
+
+// RecipeIDs returns the Mealie recipe ids linked on a line: anchors whose class
+// has the mealie-recipe token, id from the mr-{id} token.
+func RecipeIDs(line string) []string {
+	var ids []string
+	for _, m := range reAnchor.FindAllStringSubmatch(line, -1) {
+		cls := reClass.FindStringSubmatch(m[1])
+		if cls == nil {
+			continue
+		}
+		tokens := strings.Fields(cls[1])
+		marked, id := false, ""
+		for _, t := range tokens {
+			if t == "mealie-recipe" {
+				marked = true
+			} else if sub := reRecipeID.FindStringSubmatch(t); sub != nil && id == "" {
+				id = sub[1]
+			}
+		}
+		if marked && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// keepsRecipes reports that every recipe linked on old is still linked on new
+// (old has at least one).
+func keepsRecipes(oldLine, newLine string) bool {
+	oldIDs := RecipeIDs(oldLine)
+	if len(oldIDs) == 0 {
+		return false
+	}
+	have := map[string]bool{}
+	for _, id := range RecipeIDs(newLine) {
+		have[id] = true
+	}
+	for _, id := range oldIDs {
+		if !have[id] {
+			return false
+		}
+	}
+	return true
+}
 
 // SplitNoteLines mirrors days._split_note_lines: normalize HTML block breaks
 // to newlines, then keep lines with visible text.
@@ -56,8 +104,11 @@ func SplitNoteLines(notes string) []string {
 }
 
 // NormalizeLine mirrors days._normalize_line.
+// Entities are unescaped and whitespace runs collapsed: contentEditable stores
+// typed spaces as &nbsp;, and strings.Fields treats U+00A0 as a space.
 func NormalizeLine(line string) string {
-	return strings.ToLower(strings.TrimSpace(reTags.ReplaceAllString(line, "")))
+	text := html.UnescapeString(reTags.ReplaceAllString(line, ""))
+	return strings.ToLower(strings.Join(strings.Fields(text), " "))
 }
 
 // ItemizedCarrySimilarity is the minimum text similarity for an edited line
@@ -93,9 +144,11 @@ func CarryItemizedState(oldLines, newLines []string, oldItemized map[int]bool) [
 				n = m
 			}
 			for k := 0; k < n; k++ {
-				if Ratio(oldNorm[op.I1+k], newNorm[op.J1+k]) < ItemizedCarrySimilarity {
-					// Rewritten into something else, not edited — leave both
-					// sides for the content-match pass / reset.
+				// Rewritten into something else, not edited — leave both sides for the
+				// content-match pass / reset. A line that keeps all its recipe links
+				// (e.g. one gained a side) counts as edited.
+				if Ratio(oldNorm[op.I1+k], newNorm[op.J1+k]) < ItemizedCarrySimilarity &&
+					!keepsRecipes(oldLines[op.I1+k], newLines[op.J1+k]) {
 					continue
 				}
 				result[op.J1+k] = oldItemized[op.I1+k]

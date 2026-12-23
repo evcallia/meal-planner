@@ -117,7 +117,7 @@ func TestSyncOnceRecordsAuthFailureImmediately(t *testing.T) {
 // TestSyncOnceStoresCategoriesAndRecipes closes the gap in the brief's
 // SyncOnce sample: nothing pulls the category buckets unless SyncOnce itself
 // requests them, and section placement for newly-imported items depends on
-// that cache being populated (Reconciler.sectionFromRKCategory).
+// that cache being populated (Reconciler.placeSection).
 func TestSyncOnceStoresCategoriesAndPlacesSection(t *testing.T) {
 	db := testDB(t)
 	rec := testReconciler(t, db)

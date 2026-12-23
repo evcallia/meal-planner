@@ -186,6 +186,8 @@ function mpOnlyUnits(quantity: string | null, recipes: RecipeRef[]): number {
   return Math.max(0, parseQuantity(quantity) - linked);
 }
 
+const POPOVER_MAX_WIDTH = 360;
+
 /**
  * Secondary text under an item's name naming which recipe(s) it came from,
  * truncated to two names plus "+N". Tapping opens a popover listing every
@@ -200,20 +202,23 @@ function mpOnlyUnits(quantity: string | null, recipes: RecipeRef[]): number {
  */
 function RecipeLine({ recipes, quantity, hidden }: { recipes: RecipeRef[]; quantity: string | null; hidden?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; maxWidth: number; maxHeight: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
 
   const place = useCallback(() => {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const POPOVER_WIDTH = 240;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - POPOVER_WIDTH - 8));
-    const POPOVER_MAX = 280;
-    if (window.innerHeight - rect.bottom < POPOVER_MAX) {
-      setPos({ bottom: window.innerHeight - rect.top + 6, left });
+    // Viewport minus an 8px gutter each side; also the popover's max width.
+    const width = Math.min(POPOVER_MAX_WIDTH, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    // Opens on the side with more room, capped to that room (6px gap, 8px margin).
+    const below = window.innerHeight - rect.bottom;
+    const above = rect.top;
+    if (below >= above) {
+      setPos({ top: rect.bottom + 6, left, maxWidth: width, maxHeight: Math.max(0, below - 14) });
     } else {
-      setPos({ top: rect.bottom + 6, left });
+      setPos({ bottom: window.innerHeight - rect.top + 6, left, maxWidth: width, maxHeight: Math.max(0, above - 14) });
     }
   }, []);
 
@@ -262,15 +267,15 @@ function RecipeLine({ recipes, quantity, hidden }: { recipes: RecipeRef[]; quant
           ref={popRef}
           data-testid="recipe-popover"
           role="dialog"
-          style={{ position: 'fixed', top: pos.top, bottom: pos.bottom, left: pos.left }}
-          className="z-60 glass-menu rounded-lg py-1 min-w-[180px] max-w-[240px] max-h-[60vh] overflow-y-auto shadow-lg"
+          style={{ position: 'fixed', top: pos.top, bottom: pos.bottom, left: pos.left, maxWidth: pos.maxWidth, maxHeight: `min(60vh, ${pos.maxHeight}px)` }}
+          className="z-60 glass-menu rounded-lg py-1 min-w-[180px] overflow-y-auto shadow-lg"
           onClick={e => e.stopPropagation()}
         >
           <div className="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
             Recipes
           </div>
           {recipes.map(r => (
-            <div key={r.id} className="px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 truncate">
+            <div key={r.id} className="px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 break-words">
               {r.title}{(r.count ?? 1) > 1 ? ` ×${r.count}` : ''}
             </div>
           ))}
@@ -599,6 +604,11 @@ export function ChecklistItemRow({
             setSwipeOffset(Math.min(Math.max(-dx, 0), SWIPE_MAX));
           }
           dragHandlers?.onTouchMove(e);
+        }}
+        onTouchCancel={() => {
+          dragHandlers?.onTouchCancel();
+          swipeModeRef.current = false;
+          setSwipeOffset(isSwipeRevealed ? SWIPE_MAX : 0);
         }}
         onTouchEnd={() => {
           dragHandlers?.onTouchEnd();

@@ -700,5 +700,6 @@ func AllModels() []any {
 		&PushSubscription{}, &VapidKeyPair{},
 		&ActivityLog{}, &ActivitySeen{}, &DueDigest{},
 		&RecipeKeeperLink{}, &RecipeKeeperRecipe{}, &RecipeKeeperTombstone{}, &RecipeKeeperState{},
+		&MealieRecipe{}, &MealieLink{},
 	}
 }

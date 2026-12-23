@@ -1,5 +1,8 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { autoLinkUrls } from '../utils/autolink';
+import { lineRecipes, unlinkLine } from '../utils/mealieLink';
+import { placeMenu } from '../utils/menuPosition';
 import { decodeHtmlEntities } from '../utils/html';
 import { sanitizeHtml } from '../utils/sanitize';
 
@@ -15,10 +18,38 @@ interface MealItemProps {
   compact?: boolean;
   bgClass?: string;
   dragHandleMouseDown?: (e: React.MouseEvent) => void;
+  // Mealie links by recipe id: Open in Mealie uses recipeUrls[id], else the link's own href.
+  recipeUrls?: Record<string, string | undefined>;
+  onUnlinkRecipe?: (id: string) => void;
+  // Recipes no longer in Mealie: shown as plain text, with only Unlink.
+  missingRecipeIds?: string[];
 }
 
 const SWIPE_THRESHOLD = 50;
+// Menu size before it has been measured: its min width and about two rows.
+const RECIPE_MENU_SIZE = { width: 160, height: 88 };
 const SWIPE_MAX = 80;
+
+const ID_CLASS = /(?:^|\s)mr-([A-Za-z0-9-]+)(?=\s|$)/;
+
+// Swaps Mealie recipe anchors for spans so a tap edits and a long-press drags;
+// hrefs are read here, after sanitizing, by recipe id.
+function displayHtml(html: string): { html: string; hrefs: Map<string, string> } {
+  const hrefs = new Map<string, string>();
+  if (!html.includes('mealie-recipe')) return { html, hrefs };
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  tpl.content.querySelectorAll('a.mealie-recipe').forEach(a => {
+    const id = a.className.match(ID_CLASS)?.[1];
+    const href = a.getAttribute('href');
+    if (id && href && !hrefs.has(id)) hrefs.set(id, href);
+    const span = document.createElement('span');
+    span.className = a.className;
+    span.append(...Array.from(a.childNodes));
+    a.replaceWith(span);
+  });
+  return { html: tpl.innerHTML, hrefs };
+}
 
 export function MealItem({
   html,
@@ -32,9 +63,107 @@ export function MealItem({
   compact = false,
   bgClass = 'bg-transparent',
   dragHandleMouseDown,
+  recipeUrls,
+  onUnlinkRecipe,
+  missingRecipeIds,
 }: MealItemProps) {
   const decodedHtml = decodeHtmlEntities(html);
-  const linkedHtml = sanitizeHtml(autoLinkUrls(decodedHtml));
+  const recipes = useMemo(() => lineRecipes(html), [html]);
+  const missingKey = recipes.filter(r => missingRecipeIds?.includes(r.id)).map(r => r.id).join(' ');
+  const { html: linkedHtml, hrefs } = useMemo(() => {
+    const missing = missingKey ? missingKey.split(' ') : [];
+    const shown = missing.reduce((h, id) => unlinkLine(h, id), decodedHtml);
+    return displayHtml(sanitizeHtml(autoLinkUrls(shown)));
+  }, [decodedHtml, missingKey]);
+  const entries = recipes.map(r => {
+    const missing = missingKey.split(' ').includes(r.id);
+    return { ...r, missing, href: missing ? null : recipeUrls?.[r.id] || hrefs.get(r.id) || null };
+  });
+  const hasRecipe = entries.length > 0;
+  const allMissing = hasRecipe && entries.every(e => e.missing);
+  const textRef = useRef<HTMLSpanElement>(null);
+  const recipeMenuRef = useRef<HTMLDivElement>(null);
+  const recipeButtonRef = useRef<HTMLButtonElement>(null);
+  const [recipeMenu, setRecipeMenu] = useState<{ anchor: { left: number; right: number; top: number; bottom: number } } | null>(null);
+  const [recipeMenuSize, setRecipeMenuSize] = useState(RECIPE_MENU_SIZE);
+
+  const openRecipeMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
+    setRecipeMenu(m => (m ? null : { anchor: { left, right, top, bottom } }));
+  };
+
+  // One recipe's menu rows; named rows tell same-labelled items of several recipes apart.
+  const recipeMenuItems = (e: typeof entries[number], named: boolean) => (
+    <>
+      {e.missing && (
+        <p className="px-3 py-2 text-gray-400 dark:text-gray-500">Not in Mealie</p>
+      )}
+      {e.href && (
+        <a
+          role="menuitem"
+          href={e.href}
+          target="_blank"
+          rel="noopener"
+          aria-label={named ? `Open ${e.name} in Mealie` : undefined}
+          onClick={() => setRecipeMenu(null)}
+          className="block px-3 py-2 [-webkit-touch-callout:none] text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+        >
+          Open in Mealie
+        </a>
+      )}
+      {onUnlinkRecipe && (
+        <button
+          type="button"
+          role="menuitem"
+          aria-label={named ? `Unlink ${e.name}` : undefined}
+          onClick={() => { setRecipeMenu(null); onUnlinkRecipe(e.id); }}
+          className="w-full text-left px-3 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+        >
+          Unlink
+        </button>
+      )}
+    </>
+  );
+
+  // Re-places the menu with its real size once it has rendered.
+  useLayoutEffect(() => {
+    const el = recipeMenuRef.current;
+    if (!recipeMenu || !el || !el.offsetWidth) return;
+    setRecipeMenuSize(prev => (prev.width === el.offsetWidth && prev.height === el.offsetHeight
+      ? prev : { width: el.offsetWidth, height: el.offsetHeight }));
+  }, [recipeMenu]);
+  const recipeMenuSpot = recipeMenu
+    ? placeMenu(recipeMenu.anchor, recipeMenuSize, {
+      width: window.visualViewport?.width ?? window.innerWidth,
+      height: window.visualViewport?.height ?? window.innerHeight,
+    })
+    : null;
+
+  useEffect(() => {
+    if (!recipeMenu) return;
+    const close = (e: Event) => {
+      const target = e.target as Node;
+      // The indicator's own click toggles the menu; closing here too would reopen it.
+      if (recipeButtonRef.current?.contains(target)) return;
+      if (!recipeMenuRef.current?.contains(target)) setRecipeMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setRecipeMenu(null); };
+    // Scrolling, resizing or rotating moves the anchor out from under the menu.
+    const dismiss = () => setRecipeMenu(null);
+    window.addEventListener('pointerdown', close, true);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    window.addEventListener('orientationchange', dismiss);
+    return () => {
+      window.removeEventListener('pointerdown', close, true);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('orientationchange', dismiss);
+    };
+  }, [recipeMenu]);
   const dragRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; timeout: ReturnType<typeof setTimeout> | null }>({
     x: 0,
@@ -111,6 +240,15 @@ export function MealItem({
     }
   }, [swipeOffset]);
 
+  const handleTouchCancel = useCallback(() => {
+    if (touchStartRef.current.timeout) {
+      clearTimeout(touchStartRef.current.timeout);
+      touchStartRef.current.timeout = null;
+    }
+    swipeModeRef.current = false;
+    setSwipeOffset(isSwipeRevealed ? SWIPE_MAX : 0);
+  }, [isSwipeRevealed]);
+
   const handleSwipeDelete = useCallback(() => {
     setSwipeOffset(0);
     setIsSwipeRevealed(false);
@@ -137,6 +275,7 @@ export function MealItem({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
         className={`group flex items-start ${compact ? 'py-0.5' : 'py-1.5'} ${showItemizedColumn ? 'gap-3' : ''} ${bgClass}`}
         style={{
           transform: swipeOffset > 0 ? `translateX(-${swipeOffset}px)` : undefined,
@@ -173,16 +312,56 @@ export function MealItem({
             </button>
           </div>
         )}
+        {/* Before the text: the hover-only delete button on the right would otherwise shift it. */}
+        {hasRecipe && (
+          <button
+            type="button"
+            ref={recipeButtonRef}
+            aria-label={entries.length > 1 ? 'Recipe links' : allMissing ? 'Recipe not in Mealie' : 'Recipe link'}
+            aria-haspopup="menu"
+            aria-expanded={recipeMenu !== null}
+            onClick={openRecipeMenu}
+            className={`shrink-0 ${showItemizedColumn ? "" : "mr-1.5"} ${allMissing ? 'opacity-40' : ''} text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 ${compact ? '' : 'mt-0.5'} ${showHeader && showItemizedColumn ? 'mt-4' : ''}`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+            </svg>
+          </button>
+        )}
         <span
+          ref={textRef}
           onClick={(e) => {
-            if (!(e.target as HTMLElement).closest('a')) {
+            // Auto-linked URLs navigate; everything else, recipe name included, edits.
+            if (!(e.target as HTMLElement).closest('a[href]')) {
               onTextClick();
             }
           }}
           data-meal-target={mealTargetDate}
-          className={`text-gray-800 dark:text-gray-200 leading-snug cursor-text flex-1 min-w-0 wrap-break-word overflow-wrap-anywhere ${showHeader && showItemizedColumn ? 'mt-4' : ''} [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:break-all [&_p]:m-0`}
+          className={`text-gray-800 dark:text-gray-200 leading-snug cursor-text flex-1 min-w-0 wrap-break-word overflow-wrap-anywhere ${showHeader && showItemizedColumn ? 'mt-4' : ''} [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a]:break-all [&_.mealie-recipe]:text-blue-600 dark:[&_.mealie-recipe]:text-blue-400 [&_p]:m-0`}
           dangerouslySetInnerHTML={{ __html: linkedHtml }}
         />
+        {recipeMenu && createPortal(
+          <div
+            ref={recipeMenuRef}
+            role="menu"
+            style={{ position: 'fixed', top: recipeMenuSpot?.top, left: recipeMenuSpot?.left }}
+            className="z-60 glass-menu rounded-md py-1 min-w-[160px] max-w-[min(18rem,calc(100vw-16px))] text-sm shadow-lg"
+            // Portal events still bubble through the React tree to the swipe/drag handlers.
+            onClick={e => e.stopPropagation()}
+            onTouchStart={e => e.stopPropagation()}
+            onMouseDown={e => e.stopPropagation()}
+          >
+            {entries.length === 1
+              ? recipeMenuItems(entries[0], false)
+              : entries.map(e => (
+                <div key={e.id} role="group" aria-label={e.name} className="border-t first:border-t-0 border-gray-200 dark:border-gray-700">
+                  <p className="px-3 pt-2 pb-1 text-xs font-semibold text-gray-500 dark:text-gray-400 truncate">{e.name}</p>
+                  {recipeMenuItems(e, true)}
+                </div>
+              ))}
+          </div>,
+          document.body
+        )}
         {/* Drag handle indicator */}
         <div
           onMouseDown={dragHandleMouseDown}
