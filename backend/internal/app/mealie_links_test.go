@@ -311,7 +311,7 @@ func TestItemizeNewRowDropsLinksOfRowDeletedBySync(t *testing.T) {
 func TestItemizeRepeatedLinesCountEachOccurrence(t *testing.T) {
 	ta := newItemizeApp(t)
 	seedMealieRecipe(t, ta, "a1", "Pasta")
-	first := itemizeRecipes(t, ta, []map[string]any{
+	itemizeRecipes(t, ta, []map[string]any{
 		line("Red pepper", "a1", "Pasta"),
 		line("Red pepper", "a1", "Pasta"),
 	})
@@ -336,5 +336,4 @@ func TestItemizeRepeatedLinesCountEachOccurrence(t *testing.T) {
 	if got := refsOf(listedItem(t, ta, "Red pepper", false)); !sameRefs(got, []ref{{"mealie:a1", "Pasta", 4}}) {
 		t.Errorf("after redo = %v", got)
 	}
-	_ = first
 }
