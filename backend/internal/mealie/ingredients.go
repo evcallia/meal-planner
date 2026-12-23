@@ -82,7 +82,7 @@ func IngredientLines(ings []RawIngredient) []Line {
 			continue
 		}
 		if ing.Food != nil && strings.TrimSpace(ing.Food.Name) != "" {
-			l := Line{Text: capitalize(strings.TrimSpace(ing.Food.Name)), Quantity: itemCount(ing)}
+			l := Line{Text: titleCase(ing.Food.Name), Quantity: itemCount(ing)}
 			if ing.Food.Label != nil {
 				l.Label = strings.TrimSpace(ing.Food.Label.Name)
 			}
@@ -162,9 +162,21 @@ func isCountUnit(u *Unit) bool {
 	return !named
 }
 
-func capitalize(s string) string {
-	r, size := utf8.DecodeRuneInString(s)
-	return string(unicode.ToUpper(r)) + s[size:]
+// minorWords stay lowercase in a title unless they come first.
+var minorWords = map[string]bool{"a": true, "an": true, "and": true, "as": true, "for": true, "in": true, "of": true, "on": true, "or": true, "the": true, "to": true, "with": true}
+
+// titleCase uppercases the first letter of each word; the rest of a word is kept ("BBQ sauce" → "BBQ Sauce").
+func titleCase(s string) string {
+	words := strings.Fields(s)
+	for i, w := range words {
+		if i > 0 && minorWords[strings.ToLower(w)] {
+			words[i] = strings.ToLower(w)
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(w)
+		words[i] = string(unicode.ToUpper(r)) + w[size:]
+	}
+	return strings.Join(words, " ")
 }
 
 // isAllCapsHeader reports a line with letters and no lowercase ("CRUMB TOPPING").

@@ -554,7 +554,7 @@ func TestRecipeIngredientsParsesRecipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Line{{Text: "Red pepper", Label: "Produce", Quantity: 1}, {Text: "Salt"}, {Text: "Tomatoes", Quantity: 2}, {Text: "Flour"}}
+	want := []Line{{Text: "Red Pepper", Label: "Produce", Quantity: 1}, {Text: "Salt"}, {Text: "Tomatoes", Quantity: 2}, {Text: "Flour"}}
 	if !reflect.DeepEqual(got.Lines, want) || len(got.Subrecipes) != 0 {
 		t.Fatalf("got %+v", got)
 	}
@@ -586,7 +586,7 @@ func TestRecipeIngredientsFollowsReferencedRecipe(t *testing.T) {
 	want := Ingredients{
 		Lines: []Line{{Text: "Lettuce"}},
 		Subrecipes: []Subrecipe{
-			{ID: "d1", Name: "Dressing", Hint: "use the dressing", Path: []string{}, Lines: []Line{{Text: "Olive oil", Label: "Pantry"}}},
+			{ID: "d1", Name: "Dressing", Hint: "use the dressing", Path: []string{}, Lines: []Line{{Text: "Olive Oil", Label: "Pantry"}}},
 			{ID: "gone1", Name: "Croutons", Hint: "croutons", Path: []string{}, Lines: []Line{}, Err: SubNotFound},
 		},
 	}

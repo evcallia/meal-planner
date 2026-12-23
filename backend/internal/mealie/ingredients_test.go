@@ -29,8 +29,8 @@ func texts(ls []Line) []string {
 }
 
 func TestIngredientLinesUsesNoteWhenNoFood(t *testing.T) {
-	got := texts(IngredientLines(notes("Red pepper")))
-	if want := []string{"Red pepper"}; !reflect.DeepEqual(got, want) {
+	got := texts(IngredientLines(notes("Red Pepper")))
+	if want := []string{"Red Pepper"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
 }
@@ -38,7 +38,7 @@ func TestIngredientLinesUsesNoteWhenNoFood(t *testing.T) {
 func TestIngredientLinesUsesFoodNameWhenParsed(t *testing.T) {
 	ing := RawIngredient{Note: "diced", Display: "1 red pepper diced", Food: &Food{Name: "red pepper"}}
 	got := texts(IngredientLines([]RawIngredient{ing}))
-	if want := []string{"Red pepper"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"Red Pepper"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
 }
@@ -66,6 +66,7 @@ func TestIngredientLinesParsedQuantities(t *testing.T) {
 		{"no unit", parsed(2, nil, "apples"), Line{Text: "Apples", Quantity: 2}},
 		{"count unit by name", parsed(2, &Unit{Name: "can"}, "tomatoes"), Line{Text: "Tomatoes", Quantity: 2}},
 		{"count unit plural, any case", parsed(3, &Unit{Name: "x", PluralName: "Heads"}, "garlic"), Line{Text: "Garlic", Quantity: 3}},
+		{"title case keeps minor words and acronyms", parsed(0, nil, "zucchini or BBQ sauce"), Line{Text: "Zucchini or BBQ Sauce"}},
 		{"clove is part of an item", parsed(3, &Unit{Name: "clove", PluralName: "cloves"}, "garlic"), Line{Text: "Garlic"}},
 		{"count unit by abbreviation", parsed(1, &Unit{Name: "packet-ish", Abbreviation: "Pkg."}, "yeast"), Line{Text: "Yeast", Quantity: 1}},
 		{"count unit by alias", parsed(2, &Unit{Name: "tin", Aliases: []Alias{{Name: "cans"}}}, "beans"), Line{Text: "Beans", Quantity: 2}},
@@ -105,12 +106,12 @@ func TestIngredientLinesUnparsedUnchanged(t *testing.T) {
 func TestIngredientLinesMixedRecipe(t *testing.T) {
 	got := IngredientLines([]RawIngredient{
 		{Note: "SAUCE"},
-		{Note: "Red pepper"},
+		{Note: "Red Pepper"},
 		parsed(2, nil, "apples"),
 		parsed(1, &Unit{Name: "cup"}, "flour"),
 		{Note: "use Dizzy Cook dressing"},
 	})
-	want := []Line{{Text: "Red pepper"}, {Text: "Apples", Quantity: 2}, {Text: "Flour"}, {Text: "use Dizzy Cook dressing"}}
+	want := []Line{{Text: "Red Pepper"}, {Text: "Apples", Quantity: 2}, {Text: "Flour"}, {Text: "use Dizzy Cook dressing"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
@@ -258,7 +259,7 @@ func TestExpandParsesSubrecipeLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Line{{Text: "Garlic", Quantity: 2}, {Text: "Shallot"}, {Text: "Olive oil"}, {Text: "Salt"}}
+	want := []Line{{Text: "Garlic", Quantity: 2}, {Text: "Shallot"}, {Text: "Olive Oil"}, {Text: "Salt"}}
 	if len(got.Subrecipes) != 1 || !reflect.DeepEqual(got.Subrecipes[0].Lines, want) {
 		t.Fatalf("subs = %+v", got.Subrecipes)
 	}
