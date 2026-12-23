@@ -56,20 +56,30 @@ func (a *App) handleMealieRecipes(w http.ResponseWriter, r *http.Request, _ *ses
 
 // handleMealieIngredients proxies a recipe's ingredient lines and those of the
 // recipes it references, resolving the id to its current slug since slugs
-// change when a recipe is renamed.
+// change when a recipe is renamed. ref=1 (a referenced recipe, maybe not
+// synced) asks Mealie by id when the table lacks it; Mealie's 404 is then a 404.
 func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
+	id := r.PathValue("id")
+	ref := r.URL.Query().Get("ref") == "1"
 	var row models.MealieRecipe
-	err := a.DB.First(&row, "id = ?", r.PathValue("id")).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	err := a.DB.First(&row, "id = ?", id).Error
+	key := row.Slug
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound) && ref:
+		key = id
+	case errors.Is(err, gorm.ErrRecordNotFound):
 		httpx.Detail(w, http.StatusNotFound, "Recipe not found")
 		return
-	} else if err != nil {
+	case err != nil:
 		httpx.WriteError(w, err)
 		return
 	}
-	ings, err := a.Mealie.RecipeIngredients(r.Context(), row.Slug)
-	if err != nil {
-		log.Printf("mealie: ingredients for %s failed: %v", row.Slug, err)
+	ings, err := a.Mealie.RecipeIngredients(r.Context(), key)
+	if ref && errors.Is(err, mealie.ErrNotFound) {
+		httpx.Detail(w, http.StatusNotFound, "Recipe not found")
+		return
+	} else if err != nil {
+		log.Printf("mealie: ingredients for %s failed: %v", key, err)
 		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
 		return
 	}
@@ -77,10 +87,13 @@ func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ 
 	subs := make([]map[string]any, 0, len(ings.Subrecipes))
 	for _, sub := range ings.Subrecipes {
 		if sub.Err != "" {
-			log.Printf("mealie: subrecipe %q of %s: %s", sub.ID, row.Slug, sub.Err)
+			log.Printf("mealie: subrecipe %q of %s: %s", sub.ID, key, sub.Err)
 		}
 		st, sl := splitLines(sub.Lines)
-		subs = append(subs, map[string]any{"id": sub.ID, "name": sub.Name, "lines": st, "labels": sl, "error": sub.Err})
+		subs = append(subs, map[string]any{
+			"id": sub.ID, "name": sub.Name, "hint": sub.Hint, "path": sub.Path,
+			"lines": st, "labels": sl, "error": sub.Err,
+		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"lines": texts, "labels": labels, "subrecipes": subs})
 }

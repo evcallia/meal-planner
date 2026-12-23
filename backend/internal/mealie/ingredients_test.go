@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func notes(ns ...string) []RawIngredient {
@@ -74,8 +78,10 @@ func TestIngredientLinesCarriesFoodLabel(t *testing.T) {
 
 // fakeRecipes serves recipes by id or slug and records each fetch.
 type fakeRecipes struct {
+	mu      sync.Mutex
 	byKey   map[string]RawRecipe
 	failing map[string]bool
+	slow    map[string]bool
 	fetched []string
 }
 
@@ -88,8 +94,15 @@ func newFakeRecipes(rs ...RawRecipe) *fakeRecipes {
 	return f
 }
 
-func (f *fakeRecipes) fetch(_ context.Context, key string) (RawRecipe, error) {
+func (f *fakeRecipes) fetch(ctx context.Context, key string) (RawRecipe, error) {
+	f.mu.Lock()
 	f.fetched = append(f.fetched, key)
+	slow := f.slow[key]
+	f.mu.Unlock()
+	if slow {
+		<-ctx.Done()
+		return RawRecipe{}, ctx.Err()
+	}
 	if f.failing[key] {
 		return RawRecipe{}, errors.New("boom")
 	}
@@ -153,9 +166,11 @@ func TestExpandNestedDepthFirstWithLabels(t *testing.T) {
 	if s := subSummary(got.Subrecipes); !reflect.DeepEqual(s, want) {
 		t.Fatalf("subs = %v", s)
 	}
-	if got.Subrecipes[0].Name != "Dressing" || got.Subrecipes[0].Lines[0].Label != "Pantry" {
+	if got.Subrecipes[0].Name != "Dressing" || got.Subrecipes[0].Lines[0].Label != "Pantry" ||
+		got.Subrecipes[0].Hint != "see Dressing" || !reflect.DeepEqual(got.Subrecipes[1].Path, []string{"Dressing"}) {
 		t.Errorf("sub = %+v", got.Subrecipes[0])
 	}
+	sort.Strings(f.fetched)
 	if !reflect.DeepEqual(f.fetched, []string{"a-slug", "b", "c", "d"}) {
 		t.Errorf("fetched = %v", f.fetched)
 	}
@@ -184,6 +199,109 @@ func TestExpandSkipsSlugOnlyReferenceThatResolvesToAncestor(t *testing.T) {
 	got, _ := ExpandIngredients(context.Background(), f.fetch, "a-slug")
 	if s := subSummary(got.Subrecipes); !reflect.DeepEqual(s, []string{"b::"}) {
 		t.Fatalf("subs = %v", s)
+	}
+}
+
+func TestIngredientLinesUnresolvableReferenceFallsBackToDisplay(t *testing.T) {
+	ings := []RawIngredient{{Display: "1/4 cup dressing", ReferencedRecipe: &RecipeRef{Name: "Dressing"}}}
+	if got := texts(IngredientLines(ings)); !reflect.DeepEqual(got, []string{"1/4 cup dressing"}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestExpandHintPrefersDisplay(t *testing.T) {
+	r := ref("b", "Dressing")
+	r.Display = "1/4 cup Dressing"
+	f := newFakeRecipes(recipe("a", r), recipe("b", RawIngredient{Note: "Oil"}))
+	got, _ := ExpandIngredients(context.Background(), f.fetch, "a-slug")
+	if got.Subrecipes[0].Hint != "1/4 cup Dressing" {
+		t.Fatalf("hint = %q", got.Subrecipes[0].Hint)
+	}
+}
+
+func TestExpandFetchesARepeatedRecipeOnce(t *testing.T) {
+	f := newFakeRecipes(
+		recipe("a", ref("b", "B"), ref("c", "C"), ref("d", "D")),
+		recipe("b", ref("d", "D")),
+		recipe("c", RawIngredient{ReferencedRecipe: &RecipeRef{Slug: "d-slug", Name: "D"}}),
+		recipe("d", RawIngredient{Note: "Oil"}),
+	)
+	got, _ := ExpandIngredients(context.Background(), f.fetch, "a-slug")
+	if s := subSummary(got.Subrecipes); !reflect.DeepEqual(s, []string{"b::", "d::Oil", "c::", "d::Oil", "d::Oil"}) {
+		t.Fatalf("subs = %v", s)
+	}
+	sort.Strings(f.fetched)
+	if !reflect.DeepEqual(f.fetched, []string{"a-slug", "b", "c", "d"}) {
+		t.Errorf("fetched = %v", f.fetched)
+	}
+}
+
+func TestExpandDeadlineKeepsParentAndFailsUnfinishedSubs(t *testing.T) {
+	f := newFakeRecipes(
+		recipe("a", RawIngredient{Note: "Lettuce"}, ref("b", "B"), ref("c", "C")),
+		recipe("b", RawIngredient{Note: "Oil"}),
+		recipe("c", RawIngredient{Note: "Bread"}),
+	)
+	f.slow = map[string]bool{"c": true}
+	start := time.Now()
+	got, err := expandIngredients(context.Background(), f.fetch, "a-slug", time.Now().Add(50*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("deadline not applied")
+	}
+	if !reflect.DeepEqual(texts(got.Lines), []string{"Lettuce"}) {
+		t.Errorf("lines = %v", texts(got.Lines))
+	}
+	if s := subSummary(got.Subrecipes); !reflect.DeepEqual(s, []string{"b::Oil", "c:" + SubFailed + ":"}) {
+		t.Fatalf("subs = %v", s)
+	}
+}
+
+func TestExpandPastDeadlineFetchesNoSubs(t *testing.T) {
+	f := newFakeRecipes(recipe("a", ref("b", "B")), recipe("b", RawIngredient{Note: "Oil"}))
+	got, err := expandIngredients(context.Background(), f.fetch, "a-slug", time.Now().Add(-time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := subSummary(got.Subrecipes); !reflect.DeepEqual(s, []string{"b:" + SubFailed + ":"}) || len(f.fetched) != 1 {
+		t.Fatalf("subs = %v fetched = %v", s, f.fetched)
+	}
+}
+
+func TestExpandCapsFetches(t *testing.T) {
+	rs := []RawRecipe{}
+	refs := []RawIngredient{}
+	for i := 0; i < MaxSubrecipeFetches+2; i++ {
+		id := "s" + strconv.Itoa(i)
+		refs = append(refs, ref(id, id))
+		rs = append(rs, recipe(id, RawIngredient{Note: "x"}))
+	}
+	f := newFakeRecipes(append(rs, recipe("a", refs...))...)
+	got, _ := ExpandIngredients(context.Background(), f.fetch, "a-slug")
+	if len(f.fetched) != MaxSubrecipeFetches+1 || len(got.Subrecipes) != MaxSubrecipeFetches+2 {
+		t.Fatalf("fetched = %d subs = %d", len(f.fetched), len(got.Subrecipes))
+	}
+	for i, s := range got.Subrecipes {
+		if want := i >= MaxSubrecipeFetches; (s.Err == SubTooMany) != want || s.ID != "s"+strconv.Itoa(i) {
+			t.Errorf("sub %d = %+v", i, s)
+		}
+	}
+}
+
+func TestExpandCapsEntries(t *testing.T) {
+	refs := []RawIngredient{}
+	for i := 0; i < MaxSubrecipes+3; i++ {
+		refs = append(refs, ref("b", "B"))
+	}
+	f := newFakeRecipes(recipe("a", refs...), recipe("b", RawIngredient{Note: "Oil"}))
+	got, _ := ExpandIngredients(context.Background(), f.fetch, "a-slug")
+	if len(got.Subrecipes) != MaxSubrecipes+1 {
+		t.Fatalf("subs = %d", len(got.Subrecipes))
+	}
+	if got.Subrecipes[MaxSubrecipes-1].Err != "" || got.Subrecipes[MaxSubrecipes].Err != SubTooMany {
+		t.Errorf("cap at wrong entry: %v", subSummary(got.Subrecipes[MaxSubrecipes-1:]))
 	}
 }
 

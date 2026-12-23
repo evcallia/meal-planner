@@ -183,19 +183,66 @@ describe('ItemizeReview', () => {
       ])
     })
 
-    it('a sub-recipe that failed shows a marker with Retry, and the parent still loads', async () => {
+    it('a sub-recipe that failed shows a marker; Retry refetches just it and keeps edits', async () => {
       mockIngredients.mockResolvedValueOnce({
         lines: ['Lettuce'],
         subrecipes: [{ id: 'dz', name: 'Dizzy Cook dressing', lines: [], labels: [], error: 'failed' }],
       })
-      mockIngredients.mockResolvedValueOnce({ lines: ['Lettuce'], subrecipes: [dressing] })
+      mockIngredients.mockResolvedValueOnce({
+        lines: ['Olive oil'],
+        subrecipes: [
+          { id: 's1', name: 'Salad', lines: ['Loop'], path: [] },
+          { id: 'ho', name: 'Herb oil', lines: ['Basil'], path: [] },
+        ],
+      })
       renderReview([salad])
       const group = await screen.findByRole('group', { name: 'Dizzy Cook dressing' })
       expect(within(group).getByText(/Couldn't load/)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Add 1 item' })).toBeEnabled()
+      fireEvent.change(screen.getByDisplayValue('Lettuce'), { target: { value: 'Romaine' } })
       fireEvent.click(within(group).getByRole('button', { name: 'Retry' }))
       expect(await screen.findByDisplayValue('Olive oil')).toBeInTheDocument()
-      expect(mockIngredients).toHaveBeenCalledTimes(2)
+      expect(mockIngredients).toHaveBeenLastCalledWith('dz', { ref: true })
+      expect(screen.getByDisplayValue('Romaine')).toBeInTheDocument()
+      // A sub-recipe that leads back to the selection is dropped.
+      expect(screen.queryByDisplayValue('Loop')).toBeNull()
+      const nested = screen.getByRole('group', { name: 'Dizzy Cook dressing › Herb oil' })
+      expect(within(nested).getByDisplayValue('Basil')).toBeInTheDocument()
+    })
+
+    it('a Retry that finds the sub-recipe gone says so', async () => {
+      mockIngredients.mockResolvedValueOnce({
+        lines: ['Lettuce'],
+        subrecipes: [{ id: 'dz', name: 'Dizzy Cook dressing', lines: [], labels: [], error: 'failed' }],
+      })
+      mockIngredients.mockRejectedValueOnce(new ApiError(404, 'Recipe not found'))
+      renderReview([salad])
+      fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+      expect(await screen.findByText('No longer in Mealie')).toBeInTheDocument()
+      expect(screen.getByDisplayValue('Lettuce')).toBeInTheDocument()
+    })
+
+    it('shows the referencing line as a hint, nested sub-recipes by path, and empty ones as No ingredients', async () => {
+      mockIngredients.mockResolvedValue({
+        lines: ['Lettuce'],
+        subrecipes: [
+          { id: 'dz', name: 'Dressing', hint: '1/4 cup dressing', lines: [], path: [] },
+          { id: 'ho', name: 'Herb oil', lines: ['Basil'], path: ['Dressing'] },
+          { id: 'cr', name: 'Croutons', lines: [], path: [] },
+        ],
+      })
+      renderReview([salad])
+      const dressing = await screen.findByRole('group', { name: 'Dressing' })
+      expect(within(dressing).getByText('1/4 cup dressing')).toBeInTheDocument()
+      expect(within(dressing).queryByText('No ingredients.')).toBeNull()
+      const herb = screen.getByRole('group', { name: 'Dressing › Herb oil' })
+      expect(within(herb).getByRole('heading', { name: 'Dressing › Herb oil' })).toBeInTheDocument()
+      expect(within(screen.getByRole('group', { name: 'Croutons' })).getByText('No ingredients.')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
+      await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+      expect(sentBody().items).toContainEqual({ name: 'Basil', recipe_id: 'ho', recipe_name: 'Herb oil' })
+      // The hint is not an item.
+      expect(sentBody().items.map(i => i.name)).not.toContain('1/4 cup dressing')
     })
 
     it('a sub-recipe gone from Mealie says so without Retry', async () => {

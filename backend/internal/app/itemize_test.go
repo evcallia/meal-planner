@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -531,16 +532,16 @@ func TestIngredientsIncludeSubrecipes(t *testing.T) {
 	f := &fakeMealie{
 		ingredients: []mealie.Line{{Text: "Lettuce"}},
 		subrecipes: []mealie.Subrecipe{
-			{ID: "d1", Name: "Dressing", Lines: []mealie.Line{{Text: "Olive oil", Label: "Pantry"}}},
-			{ID: "x9", Name: "Croutons", Lines: []mealie.Line{}, Err: mealie.SubNotFound},
+			{ID: "d1", Name: "Dressing", Hint: "1/4 cup dressing", Path: []string{}, Lines: []mealie.Line{{Text: "Olive oil", Label: "Pantry"}}},
+			{ID: "x9", Name: "Croutons", Path: []string{"Dressing"}, Lines: []mealie.Line{}, Err: mealie.SubNotFound},
 		},
 	}
 	enableMealie(t, ta, f)
 	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "salad", Name: "Salad"})
 	resp := ta.GET("/api/mealie/recipes/r1/ingredients")
 	want := `{"labels":[""],"lines":["Lettuce"],"subrecipes":[` +
-		`{"error":"","id":"d1","labels":["Pantry"],"lines":["Olive oil"],"name":"Dressing"},` +
-		`{"error":"not_found","id":"x9","labels":[],"lines":[],"name":"Croutons"}]}` + "\n"
+		`{"error":"","hint":"1/4 cup dressing","id":"d1","labels":["Pantry"],"lines":["Olive oil"],"name":"Dressing","path":[]},` +
+		`{"error":"not_found","hint":"","id":"x9","labels":[],"lines":[],"name":"Croutons","path":["Dressing"]}]}` + "\n"
 	if resp.Status != 200 || string(resp.Body) != want {
 		t.Errorf("status = %d body = %s", resp.Status, resp.Body)
 	}
@@ -555,6 +556,28 @@ func TestIngredientsUnknownId404(t *testing.T) {
 	}
 	if f.gotSlug != "" {
 		t.Errorf("Mealie called with %q", f.gotSlug)
+	}
+}
+
+func TestIngredientsRefAsksMealieForUnsyncedId(t *testing.T) {
+	ta := newTestApp(t)
+	f := &fakeMealie{ingredients: []mealie.Line{{Text: "Oil"}}}
+	enableMealie(t, ta, f)
+	resp := ta.GET("/api/mealie/recipes/d1/ingredients?ref=1")
+	if resp.Status != 200 || f.gotSlug != "d1" {
+		t.Fatalf("status = %d slug = %q", resp.Status, f.gotSlug)
+	}
+	ta.App.DB.Create(&models.MealieRecipe{ID: "d1", Slug: "dressing", Name: "Dressing"})
+	if ta.GET("/api/mealie/recipes/d1/ingredients?ref=1"); f.gotSlug != "dressing" {
+		t.Errorf("synced slug not used: %q", f.gotSlug)
+	}
+}
+
+func TestIngredientsRefMealie404Is404(t *testing.T) {
+	ta := newTestApp(t)
+	enableMealie(t, ta, &fakeMealie{ingErr: fmt.Errorf("x: %w", mealie.ErrNotFound)})
+	if resp := ta.GET("/api/mealie/recipes/d1/ingredients?ref=1"); resp.Status != 404 {
+		t.Fatalf("status = %d", resp.Status)
 	}
 }
 

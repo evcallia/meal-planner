@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, getMealieIngredients, itemizeGroceries, type ItemizeResult } from '../api/client';
+import { ApiError, getMealieIngredients, itemizeGroceries, type ItemizeResult, type MealieSubrecipe } from '../api/client';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 export interface ItemizeMealLine {
@@ -23,11 +23,17 @@ interface ReviewLine {
 }
 
 // The recipe's own lines (sub false) or a referenced recipe's; lines are attributed to recipeId.
+// path names the sub-recipes it is nested under; ancestors are their ids plus the selection's.
 interface LineGroup {
+  gid: number;
   recipeId: string;
   name: string;
   sub: boolean;
+  hint?: string;
+  path: string[];
+  ancestors: string[];
   error?: string;
+  loading?: boolean;
   lines: ReviewLine[];
 }
 
@@ -52,6 +58,35 @@ export function formatMealDate(date: string): string {
 const toLines = (lines: string[], labels?: string[]): ReviewLine[] =>
   lines.map((text, i) => ({ text, ticked: true, label: labels?.[i]?.trim() ?? '' }));
 
+let nextGid = 0;
+
+// subGroups maps the server's depth-first sub-recipes under a group with the given path and
+// ancestors, dropping any that repeat an ancestor along with what is nested under them.
+function subGroups(subs: MealieSubrecipe[], path: string[], ancestors: string[]): LineGroup[] {
+  const out: LineGroup[] = [];
+  const stack: string[] = [];
+  let skipBelow = -1;
+  for (const r of subs) {
+    const depth = r.path?.length ?? 0;
+    if (skipBelow >= 0 && depth > skipBelow) continue;
+    skipBelow = -1;
+    stack.length = depth;
+    if (ancestors.includes(r.id) || stack.includes(r.id)) {
+      skipBelow = depth;
+      continue;
+    }
+    out.push({
+      gid: nextGid++, recipeId: r.id, name: r.name.trim() || 'Linked recipe', sub: true,
+      ...(r.hint ? { hint: r.hint } : {}),
+      path: [...path, ...(r.path ?? [])], ancestors: [...ancestors, ...stack],
+      ...(r.error ? { error: r.error } : {}),
+      lines: r.error ? [] : toLines(r.lines, r.labels),
+    });
+    stack.push(r.id);
+  }
+  return out;
+}
+
 // An emptied line counts as unticked.
 const isSent = (l: ReviewLine) => l.ticked && l.text.trim() !== '';
 
@@ -66,12 +101,8 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
     getMealieIngredients(sel.recipeId)
       .then(({ lines, labels, subrecipes }) => {
         const groups: LineGroup[] = [
-          { recipeId: sel.recipeId, name: sel.name, sub: false, lines: toLines(lines, labels) },
-          ...(subrecipes ?? []).map(r => ({
-            recipeId: r.id, name: r.name.trim() || 'Linked recipe', sub: true,
-            ...(r.error ? { error: r.error } : {}),
-            lines: r.error ? [] : toLines(r.lines, r.labels),
-          })),
+          { gid: nextGid++, recipeId: sel.recipeId, name: sel.name, sub: false, path: [], ancestors: [], lines: toLines(lines, labels) },
+          ...subGroups(subrecipes ?? [], [], [sel.recipeId]),
         ];
         setStates(prev => ({ ...prev, [sel.key]: { status: 'loaded', groups } }));
       })
@@ -85,16 +116,34 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
     selections.forEach(load);
   }, [selections, load]);
 
-  const updateLine = (key: string, group: number, index: number, patch: Partial<ReviewLine>) => {
+  // Replaces one group, found by gid since a retry may finish after others reshaped the list.
+  const patchGroup = (key: string, gid: number, next: (g: LineGroup) => LineGroup[]) => {
     setStates(prev => {
       const s = prev[key];
       if (s?.status !== 'loaded') return prev;
-      const groups = s.groups.map((g, gi) => (gi !== group ? g : {
-        ...g, lines: g.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)),
-      }));
-      return { ...prev, [key]: { ...s, groups } };
+      const i = s.groups.findIndex(g => g.gid === gid);
+      if (i < 0) return prev;
+      return { ...prev, [key]: { ...s, groups: [...s.groups.slice(0, i), ...next(s.groups[i]), ...s.groups.slice(i + 1)] } };
     });
   };
+
+  const updateLine = (key: string, gid: number, index: number, patch: Partial<ReviewLine>) =>
+    patchGroup(key, gid, g => [{ ...g, lines: g.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) }]);
+
+  // Refetches one failed sub-recipe, keeping the rest of the section's edits.
+  const retrySub = (key: string, g: LineGroup) => {
+    patchGroup(key, g.gid, cur => [{ ...cur, error: undefined, loading: true }]);
+    getMealieIngredients(g.recipeId, { ref: true })
+      .then(({ lines, labels, subrecipes }) => patchGroup(key, g.gid, cur => [
+        { ...cur, loading: false, lines: toLines(lines, labels) },
+        ...subGroups(subrecipes ?? [], [...cur.path, cur.name], [...cur.ancestors, cur.recipeId]),
+      ]))
+      .catch((err: unknown) => {
+        const error = err instanceof ApiError && err.status === 404 ? 'not_found' : 'failed';
+        patchGroup(key, g.gid, cur => [{ ...cur, loading: false, error }]);
+      });
+  };
+
 
   // Only sections that loaded contribute lines and meal lines.
   const loaded = selections.flatMap(sel => {
@@ -159,15 +208,34 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
               {s.status === 'loaded' && s.groups.length === 1 && s.groups[0].lines.length === 0 && (
                 <p className="py-2 text-sm text-gray-500 dark:text-gray-400">No ingredients.</p>
               )}
-              {s.status === 'loaded' && s.groups.map((g, gi) => (
-                <div key={gi} role={g.sub ? 'group' : undefined} aria-label={g.sub ? g.name : undefined}>
+              {s.status === 'loaded' && s.groups.map((g, gi) => {
+                const title = [...g.path, g.name].join(' › ');
+                const hasNested = (s.groups[gi + 1]?.path.length ?? 0) > g.path.length;
+                return (
+                <div
+                  key={g.gid}
+                  role={g.sub ? 'group' : undefined}
+                  aria-label={g.sub ? title : undefined}
+                  style={g.sub ? { marginLeft: `${g.path.length * 0.75}rem` } : undefined}
+                >
                   {g.sub && (
-                    <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{g.name}</h4>
+                    <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{title}</h4>
+                  )}
+                  {g.sub && g.hint && (
+                    <p className="text-xs italic text-gray-500 dark:text-gray-400">{g.hint}</p>
+                  )}
+                  {g.loading && (
+                    <p className="py-1 text-sm text-gray-500 dark:text-gray-400" aria-label="Loading ingredients">Loading…</p>
                   )}
                   {g.error === 'failed' && (
                     <div className="flex items-center gap-2 py-1 text-sm text-red-600 dark:text-red-400">
                       <span className="flex-1">Couldn't load this recipe.</span>
-                      <button onClick={() => load(sel)} className="text-blue-500 hover:text-blue-700 dark:text-blue-400">Retry</button>
+                      <button
+                        onClick={() => (g.recipeId ? retrySub(sel.key, g) : load(sel))}
+                        className="text-blue-500 hover:text-blue-700 dark:text-blue-400"
+                      >
+                        Retry
+                      </button>
                     </div>
                   )}
                   {g.error === 'not_found' && (
@@ -175,6 +243,12 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
                   )}
                   {g.error === 'too_deep' && (
                     <p className="py-1 text-sm text-gray-500 dark:text-gray-400">Nested too deeply to list</p>
+                  )}
+                  {g.error === 'too_many' && (
+                    <p className="py-1 text-sm text-gray-500 dark:text-gray-400">Too many linked recipes to list</p>
+                  )}
+                  {g.sub && !g.error && !g.loading && g.lines.length === 0 && !hasNested && (
+                    <p className="py-1 text-sm text-gray-500 dark:text-gray-400">No ingredients.</p>
                   )}
                   {g.lines.length > 0 && (
                     <ul className="mt-2 space-y-1">
@@ -184,14 +258,14 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
                             type="checkbox"
                             aria-label="Include"
                             checked={isSent(line)}
-                            onChange={e => updateLine(sel.key, gi, i, { ticked: e.target.checked })}
+                            onChange={e => updateLine(sel.key, g.gid, i, { ticked: e.target.checked })}
                             className="w-4 h-4"
                           />
                           <input
                             type="text"
                             aria-label="Ingredient"
                             value={line.text}
-                            onChange={e => updateLine(sel.key, gi, i, { text: e.target.value })}
+                            onChange={e => updateLine(sel.key, g.gid, i, { text: e.target.value })}
                             className={`flex-1 min-w-0 px-2 py-1 text-sm rounded border border-transparent focus:border-gray-300 dark:focus:border-gray-600 bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
                           />
                         </li>
@@ -199,7 +273,8 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
                     </ul>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </section>
           );
         })}

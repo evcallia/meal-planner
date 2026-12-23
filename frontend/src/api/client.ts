@@ -977,10 +977,13 @@ export async function syncMealieRecipes(force: boolean = false): Promise<{ synce
 }
 
 // labels[i] is lines[i]'s Mealie food label ("" for none); older servers omit it.
-// A recipe referenced by an ingredient line; error is 'not_found', 'failed' or 'too_deep' when unread.
+// A recipe referenced by an ingredient line; error is 'not_found', 'failed', 'too_deep' or
+// 'too_many' when unread. hint is the referencing line; path names the sub-recipes above it.
 export interface MealieSubrecipe {
   id: string;
   name: string;
+  hint?: string;
+  path?: string[];
   lines: string[];
   labels?: string[];
   error?: string;
@@ -992,8 +995,10 @@ export interface MealieIngredients {
   subrecipes?: MealieSubrecipe[];
 }
 
-export async function getMealieIngredients(id: string): Promise<MealieIngredients> {
-  return fetchAPI<MealieIngredients>(`/mealie/recipes/${encodeURIComponent(id)}/ingredients`);
+// ref: the id is a referenced recipe, which may not be in the synced table.
+export async function getMealieIngredients(id: string, opts?: { ref?: boolean }): Promise<MealieIngredients> {
+  const q = opts?.ref ? '?ref=1' : '';
+  return fetchAPI<MealieIngredients>(`/mealie/recipes/${encodeURIComponent(id)}/ingredients${q}`);
 }
 
 // created/bumped/marked/batch are what undo reverses; marked holds only the meal lines that exist.

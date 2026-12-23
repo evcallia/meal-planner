@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -583,14 +584,15 @@ func TestRecipeIngredientsFollowsReferencedRecipe(t *testing.T) {
 	want := Ingredients{
 		Lines: []Line{{Text: "Lettuce"}},
 		Subrecipes: []Subrecipe{
-			{ID: "d1", Name: "Dressing", Lines: []Line{{Text: "Olive oil", Label: "Pantry"}}},
-			{ID: "gone1", Name: "Croutons", Lines: []Line{}, Err: SubNotFound},
+			{ID: "d1", Name: "Dressing", Hint: "use the dressing", Path: []string{}, Lines: []Line{{Text: "Olive oil", Label: "Pantry"}}},
+			{ID: "gone1", Name: "Croutons", Hint: "croutons", Path: []string{}, Lines: []Line{}, Err: SubNotFound},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
 	}
-	if !reflect.DeepEqual(paths, []string{"/api/recipes/salad", "/api/recipes/d1", "/api/recipes/gone1"}) {
+	sort.Strings(paths)
+	if !reflect.DeepEqual(paths, []string{"/api/recipes/d1", "/api/recipes/gone1", "/api/recipes/salad"}) {
 		t.Errorf("paths = %v", paths)
 	}
 }
