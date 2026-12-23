@@ -151,3 +151,38 @@ func TestNbspEditKeepsItemizedState(t *testing.T) {
 		t.Fatalf("unexpected itemized state: %v", got)
 	}
 }
+
+func recipeLink(id, name string) string {
+	return `<a href="https://m.example/g/home/r/` + id + `" class="mealie-recipe mr-` + id + `" target="_blank" rel="noopener">` + name + `</a>`
+}
+
+func TestAddingRecipeToLinkedLineKeepsState(t *testing.T) {
+	n := newNoteSim()
+	n.put("Soup<div>" + recipeLink("s1", "Salmon") + "</div>")
+	n.setItemized(1, true)
+	got := n.put("Soup<div>" + recipeLink("s1", "Salmon") + " + " + recipeLink("r2", "Rice Pilaf with Herbs") + "</div>")
+	assertItems(t, got, map[int]bool{0: false, 1: true})
+}
+
+func TestDroppingALinkedRecipeFallsBackToSimilarity(t *testing.T) {
+	n := newNoteSim()
+	n.put("Soup<div>" + recipeLink("s1", "Salmon") + " + " + recipeLink("r2", "Rice") + "</div>")
+	n.setItemized(1, true)
+	got := n.put("Soup<div>" + recipeLink("t3", "Beef Stroganoff Casserole") + "</div>")
+	assertItems(t, got, map[int]bool{0: false, 1: false})
+}
+
+func TestPlainRewriteStillResetsState(t *testing.T) {
+	n := newNoteSim()
+	n.put("Soup<div>Salmon</div>")
+	n.setItemized(1, true)
+	got := n.put("Soup<div>Salmon + rice pilaf with herbs</div>")
+	assertItems(t, got, map[int]bool{0: false, 1: false})
+}
+
+func TestRecipeIDs(t *testing.T) {
+	line := recipeLink("s1", "Salmon") + ` <a href="x">plain</a> <a class="not-mealie-recipe mr-9">x</a> <a class="mealie-recipe">noid</a> ` + recipeLink("r2", "Rice")
+	if got := RecipeIDs(line); !reflect.DeepEqual(got, []string{"s1", "r2"}) {
+		t.Fatalf("RecipeIDs = %v", got)
+	}
+}
