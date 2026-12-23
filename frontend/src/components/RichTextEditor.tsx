@@ -121,9 +121,11 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
     const keepOut = linkEndGuard(editor);
     editor.addEventListener('beforeinput', keepOut);
     editor.addEventListener('compositionstart', keepOut);
+    editor.addEventListener('compositionend', keepOut);
     return () => {
       editor.removeEventListener('beforeinput', keepOut);
       editor.removeEventListener('compositionstart', keepOut);
+      editor.removeEventListener('compositionend', keepOut);
     };
   }, []);
 

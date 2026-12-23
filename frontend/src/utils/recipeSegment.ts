@@ -49,12 +49,26 @@ function insertAfter(node: Node, separator: string, fragment: DocumentFragment):
 }
 
 // No lookbehind: older iOS Safari rejects it when the module loads.
-const SEPARATOR_TOKEN = /([+,&/])|(^|[^\p{L}\p{N}])(?:and|with)(?![\p{L}\p{N}])/iu;
+const SEPARATOR_TOKEN = /([+,&/])|(^|[^\p{L}\p{N}])(?:and|with)(?![\p{L}\p{N}])/giu;
 
-function firstSeparator(text: string): number {
-  const m = SEPARATOR_TOKEN.exec(text);
-  if (!m) return -1;
-  return m[1] ? m.index : m.index + m[2].length;
+// Index of the first separator starting at or after from, or -1.
+function separatorFrom(text: string, from: number): number {
+  const re = new RegExp(SEPARATOR_TOKEN);
+  re.lastIndex = Math.max(0, from - 1);
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const at = m[1] ? m.index : m.index + m[2].length;
+    if (at >= from) return at;
+    if (re.lastIndex === m.index) re.lastIndex++;
+  }
+  return -1;
+}
+
+function divergence(text: string, name: string): number {
+  const a = text.toLowerCase();
+  const b = name.toLowerCase();
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return i;
 }
 
 function spillAt(text: string, keep: number): { keep: number; separator: string; query: string } | null {
@@ -64,13 +78,12 @@ function spillAt(text: string, keep: number): { keep: number; separator: string;
   return { keep, separator, query };
 }
 
-// Text typed into a link past its recipe's name and a separator ("Salmon + ri"):
-// the length of the kept part and the spilled separator/query. Whitespace alone is
-// not a separator, so "Tacos al pastor" is a retyped link. Without a matching
-// synced name (renamed or missing recipe) the split is at the first separator.
+// Text typed into a link past a separator ("Salmon + ri"): kept length plus
+// separator/query. Spaces alone don't split ("Tacos al pastor"). The separator must
+// be at or past where the text departs from the synced name (no name: the first).
 function spill(text: string, name: string | undefined) {
   if (name && text.toLowerCase().startsWith(name.toLowerCase())) return spillAt(text, name.length);
-  const at = firstSeparator(text);
+  const at = separatorFrom(text, name ? divergence(text, name) : 0);
   return at < 0 ? null : spillAt(text, text.slice(0, at).trimEnd().length);
 }
 
@@ -136,15 +149,26 @@ export function moveCaretOutOfLinkEnd(editor: HTMLElement): void {
   sel.addRange(moved);
 }
 
-// beforeinput/compositionstart handler for moveCaretOutOfLinkEnd. Skips deletions
-// and undo/redo, and an insert right after a deletion in the same link, so
-// "Salmon" -> "Salmo" -> "Salmon" stays one link.
+// beforeinput/composition handler for moveCaretOutOfLinkEnd. Skips deletions,
+// undo/redo and composition updates, and an insert right after a deletion in the
+// same link, so "Salmon" -> "Salmo" -> "Salmon" stays one link. A composition keeps
+// that exemption until it ends.
 export function linkEndGuard(editor: HTMLElement): (e: Event) => void {
   let deletedIn: Node | null = null;
   return (e: Event) => {
+    if (e.type === 'compositionend') {
+      deletedIn = null;
+      return;
+    }
     const type = (e as InputEvent).inputType ?? '';
     if (type.startsWith('delete')) {
       deletedIn = caretAnchor([], caretNode(editor));
+      return;
+    }
+    if (type === 'insertCompositionText') return;
+    if (e.type === 'compositionstart') {
+      if (deletedIn && caretAnchor([], caretNode(editor)) === deletedIn) return;
+      moveCaretOutOfLinkEnd(editor);
       return;
     }
     const afterDelete = deletedIn;

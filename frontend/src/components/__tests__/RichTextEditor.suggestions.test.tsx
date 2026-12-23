@@ -197,6 +197,20 @@ describe('RichTextEditor recipe suggestions', () => {
       expect(onChange.mock.calls.at(-1)![0]).toBe(`Pizza<div>${linkHtml(salmon, URL)} + ${linkHtml(rice, URL)}</div>`)
     })
 
+    it('deleting the last letter of a link whose name has "and" in it retypes the whole link', () => {
+      const spaghetti = { id: 'g7', slug: 'spaghetti', name: 'Spaghetti and meatballs' }
+      const meatball = { id: 'm8', slug: 'meatball-sub', name: 'Spaghetti and Meatball Bake' }
+      const list = [spaghetti, meatball]
+      const { editor, onChange } = setup(linkHtml(spaghetti, URL), {
+        suggest: (t: string) => matchRecipes(t, list),
+        linkRecipe: (r: typeof list[number]) => linkHtml(r, URL),
+        recipeName: (id: string) => list.find(r => r.id === id)?.name,
+      })
+      typeInto(editor, editor.querySelector('a')!.firstChild as Text, 'Spaghetti and meatball')
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Spaghetti and Meatball Bake' }))
+      expect(onChange.mock.calls.at(-1)![0]).toBe(linkHtml(meatball, URL))
+    })
+
     describe('keeping the caret out of a link end', () => {
       const input = (editor: HTMLElement, inputType: string) => {
         const e = new Event('beforeinput', { bubbles: true, cancelable: true })
@@ -230,6 +244,27 @@ describe('RichTextEditor recipe suggestions', () => {
         t.data = 'Salmon'
         fireEvent.input(editor)
         expect(onChange.mock.calls.at(-1)![0]).toBe(linkHtml(salmon, URL))
+      })
+
+      it('an IME composition right after a backspace stays in the link until it ends', () => {
+        const { editor } = setup(linkHtml(salmon, URL), multi)
+        const t = atLinkEnd(editor)
+        input(editor, 'deleteContentBackward')
+        fireEvent.compositionStart(editor)
+        expect(caret.range!.startContainer).toBe(t)
+        input(editor, 'insertCompositionText')
+        expect(caret.range!.startContainer).toBe(t)
+        fireEvent.compositionEnd(editor)
+        atLinkEnd(editor)
+        input(editor, 'insertText')
+        expect(caret.range!.startContainer.previousSibling).toBe(editor.querySelector('a'))
+      })
+
+      it('a composition without a backspace first still escapes the link end', () => {
+        const { editor } = setup(linkHtml(salmon, URL), multi)
+        atLinkEnd(editor)
+        fireEvent.compositionStart(editor)
+        expect(caret.range!.startContainer.previousSibling).toBe(editor.querySelector('a'))
       })
 
       it('the next insert after that one escapes the link again', () => {

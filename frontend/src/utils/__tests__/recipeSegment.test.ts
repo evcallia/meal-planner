@@ -87,6 +87,35 @@ describe('recipeTarget', () => {
     expect(div.innerHTML).toBe(`${linkHtml(salmon, URL)} and ${linkHtml(rice, URL)}`);
   });
 
+  const spaghetti = { id: 'g7', slug: 'spaghetti', name: 'Spaghetti and meatballs' };
+  const target = (name: string, text: string, linked = spaghetti) => {
+    const div = line(linkHtml(linked, URL));
+    const a = div.querySelector('a')!;
+    a.firstChild!.textContent = text;
+    return { div, t: recipeTarget(Array.from(div.childNodes), a.firstChild, () => name)! };
+  };
+
+  it('a renamed recipe splits at the separator where the text departs from the name', () => {
+    const { div, t } = target('Baked Salmon', 'Salmon + ri', salmon);
+    expect(t.query).toBe('ri');
+    t.apply(fragment(linkHtml(rice, URL)));
+    expect(div.innerHTML).toBe(`${linkHtml(salmon, URL)} + ${linkHtml(rice, URL)}`);
+  });
+
+  it('a separator inside the synced name does not split a retyped link', () => {
+    const { div, t } = target('Spaghetti and meatballs', 'Spaghetti and meatball');
+    expect(t.query).toBe('Spaghetti and meatball');
+    t.apply(fragment(linkHtml(rice, URL)));
+    expect(div.innerHTML).toBe(linkHtml(rice, URL));
+  });
+
+  it('a renamed recipe sharing a prefix with a separator in it splits only past the divergence', () => {
+    const { div, t } = target('Spaghetti and meatballs classic', 'Spaghetti and meatballs + ga');
+    expect(t.query).toBe('ga');
+    t.apply(fragment(linkHtml(rice, URL)));
+    expect(div.innerHTML).toBe(`<a href="https://m.example/g/home/r/spaghetti" class="mealie-recipe mr-g7" target="_blank" rel="noopener">Spaghetti and meatballs</a> + ${linkHtml(rice, URL)}`);
+  });
+
   it('without a matching name or a separator, the link is retyped whole', () => {
     const div = line(`${linkHtml(salmon, URL)}`);
     const a = div.querySelector('a')!;
