@@ -79,10 +79,9 @@ describe('SettingsModal - Import feature toggle', () => {
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ featureImport: true }));
   });
 
-  it('treats a missing key as on', () => {
-    const { featureImport: _omit, ...rest } = DEFAULT_SETTINGS;
-    renderModal(rest as Settings);
-    expect(screen.getByRole('switch', { name: /^Import/ })).toHaveAttribute('aria-checked', 'true');
+  it('shows Import off for the default settings', () => {
+    renderModal(DEFAULT_SETTINGS);
+    expect(screen.getByRole('switch', { name: /^Import/ })).toHaveAttribute('aria-checked', 'false');
   });
 
   it('counts Import toward the at-least-one-tab rule', () => {

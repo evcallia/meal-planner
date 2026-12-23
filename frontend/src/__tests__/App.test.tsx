@@ -612,7 +612,7 @@ describe('Features setting', () => {
     vi.mocked(getRecipeImportStatus).mockResolvedValueOnce({ enabled: true });
     vi.mocked(useSettings).mockReturnValue({
       settings: {
-        showItemizedColumn: true, showMealIdeas: true, compactView: false, textScaleStandard: 1, textScaleCompact: 1,
+        showItemizedColumn: true, showMealIdeas: true, compactView: false, textScaleStandard: 1, textScaleCompact: 1, featureImport: true,
       },
       updateSettings: vi.fn(),
     } as any);
@@ -783,7 +783,7 @@ describe('grocery off-tab cache warmer', () => {
 
 describe('Recipe import page', () => {
   const user = { sub: 'u1', name: 'Test User', email: 'test@example.com' };
-  const baseSettings = { showItemizedColumn: true, showMealIdeas: true, compactView: false, textScaleStandard: 1, textScaleCompact: 1 };
+  const baseSettings = { showItemizedColumn: true, showMealIdeas: true, compactView: false, textScaleStandard: 1, textScaleCompact: 1, featureImport: true };
 
   beforeEach(() => {
     vi.mocked(getCurrentUser).mockResolvedValue(user);

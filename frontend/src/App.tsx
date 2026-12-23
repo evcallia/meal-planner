@@ -16,6 +16,7 @@ import { UpdateNotification } from './components/UpdateNotification';
 import { useSync } from './hooks/useSync';
 import { useDarkMode } from './hooks/useDarkMode';
 import { useSettings } from './hooks/useSettings';
+import { featureEnabled } from './utils/featureEnabled';
 import { useRealtime } from './hooks/useRealtime';
 import { useKeyboardOpen } from './hooks/useKeyboardOpen';
 import { useVisualViewportPin } from './hooks/useVisualViewportPin';
@@ -731,7 +732,7 @@ function AppContent() {
     sync: mealie.sync,
   }), [settings.mealieRecipes, mealie.available, mealie.recipes, mealie.sync]);
   const availablePages = ALL_PAGES.filter(p => p !== 'recipe-import' || recipeImportAvailable === true);
-  const enabledPages = availablePages.filter(p => settings[PAGE_FEATURE_KEYS[p]] !== false);
+  const enabledPages = availablePages.filter(p => featureEnabled(settings, PAGE_FEATURE_KEYS[p]));
   const visiblePages = enabledPages.length > 0 ? enabledPages : availablePages;
 
   // If the current tab's feature was just disabled (possibly from another

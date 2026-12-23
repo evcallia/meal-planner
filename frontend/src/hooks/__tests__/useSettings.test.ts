@@ -45,6 +45,26 @@ describe('useSettings', () => {
     expect(DEFAULT_SETTINGS.featureImport).toBe(false)
   })
 
+  it('keeps Import on for a saved blob that lacks the key', () => {
+    mockLocalStorage.getItem.mockReturnValue(JSON.stringify({
+      settings: { compactView: true },
+      updated_at: '2026-04-01T12:00:00.000Z',
+    }))
+
+    const { result } = renderHook(() => useSettings())
+
+    expect(result.current.settings.featureImport).toBe(true)
+    expect(result.current.settings.mealieRecipes).toBe(true)
+  })
+
+  it('keeps Import on for an old-format blob that lacks the key', () => {
+    mockLocalStorage.getItem.mockReturnValue(JSON.stringify({ compactView: true }))
+
+    const { result } = renderHook(() => useSettings())
+
+    expect(result.current.settings.featureImport).toBe(true)
+  })
+
   it('keeps saved values for Mealie recipes and Import', () => {
     mockLocalStorage.getItem.mockReturnValue(JSON.stringify({
       settings: { mealieRecipes: false, featureImport: true },

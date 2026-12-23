@@ -87,6 +87,13 @@ export interface Settings {
   packingExcludedBagIds: string[];
 }
 
+// Saved settings that predate featureImport had Import on; only a user with
+// nothing saved starts with it off.
+export function resolveSettings(saved: Partial<Settings> | null | undefined): Settings {
+  const s = saved ?? {};
+  return { ...DEFAULT_SETTINGS, ...s, featureImport: s.featureImport ?? true };
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   featureMeals: true,
   featurePantry: true,
@@ -151,9 +158,9 @@ function loadFromLocalStorage(): StoredSettings {
       // Migration: old format was just the settings object (no updated_at wrapper)
       if (parsed && typeof parsed === 'object' && !('settings' in parsed && 'updated_at' in parsed)) {
         // Old format — wrap it
-        return { settings: { ...DEFAULT_SETTINGS, ...parsed }, updated_at: null };
+        return { settings: resolveSettings(parsed), updated_at: null };
       }
-      return { settings: { ...DEFAULT_SETTINGS, ...parsed.settings }, updated_at: parsed.updated_at };
+      return { settings: resolveSettings(parsed.settings), updated_at: parsed.updated_at };
     }
   } catch {
     // Ignore parse errors
@@ -194,7 +201,7 @@ export function useSettings() {
 
         if (serverTime > localTime) {
           // Server is newer — apply server settings
-          const merged = { ...DEFAULT_SETTINGS, ...server.settings } as Settings;
+          const merged = resolveSettings(server.settings as Partial<Settings>);
           setSettings(merged);
           updatedAtRef.current = server.updated_at;
           saveToLocalStorage(merged, server.updated_at);
@@ -229,7 +236,7 @@ export function useSettings() {
       const localTime = updatedAtRef.current ? new Date(updatedAtRef.current).getTime() : 0;
 
       if (incomingTime > localTime) {
-        const merged = { ...DEFAULT_SETTINGS, ...payload.settings } as Settings;
+        const merged = resolveSettings(payload.settings as Partial<Settings>);
         setSettings(merged);
         updatedAtRef.current = payload.updated_at;
         saveToLocalStorage(merged, payload.updated_at);

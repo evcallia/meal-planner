@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, ReactNode } from 'react';
 import { Settings } from '../hooks/useSettings';
+import { featureEnabled } from '../utils/featureEnabled';
 import { getCalendarCacheStatus, refreshCalendarCache, CalendarCacheStatus, getHiddenCalendarEvents, unhideCalendarEvent, HiddenCalendarEvent, sendTestPushNotification, getRecipeKeeperLists, getRecipeKeeperStatus, selectRecipeKeeperList, syncRecipeKeeperNow, setRecipeKeeperPaused, RecipeKeeperListOption, RecipeKeeperStatus } from '../api/client';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { isPushSupported, getPushSubscription, enablePush, disablePush } from '../utils/push';
@@ -890,8 +891,8 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
                 ...(recipeImportAvailable ? [{ key: 'featureImport' as const, label: 'Import', description: 'Import recipes from photos into Mealie' }] : []),
               ];
               return features.map(({ key, label, description }) => {
-                const enabledCount = features.filter(f => settings[f.key] !== false).length;
-                const isOn = settings[key] !== false;
+                const enabledCount = features.filter(f => featureEnabled(settings, f.key)).length;
+                const isOn = featureEnabled(settings, key);
                 const isLastOn = isOn && enabledCount <= 1;
                 return (
                   <NotifyToggle
