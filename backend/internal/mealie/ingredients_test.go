@@ -35,11 +35,83 @@ func TestIngredientLinesUsesNoteWhenNoFood(t *testing.T) {
 	}
 }
 
-func TestIngredientLinesUsesDisplayWithFood(t *testing.T) {
+func TestIngredientLinesUsesFoodNameWhenParsed(t *testing.T) {
 	ing := RawIngredient{Note: "diced", Display: "1 red pepper diced", Food: &Food{Name: "red pepper"}}
 	got := texts(IngredientLines([]RawIngredient{ing}))
-	if want := []string{"1 red pepper diced"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"Red pepper"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+func TestIngredientLinesNamelessFoodKeepsDisplay(t *testing.T) {
+	ing := RawIngredient{Note: "diced", Display: "1 red pepper diced", Food: &Food{}}
+	got := IngredientLines([]RawIngredient{ing})
+	if want := []Line{{Text: "1 red pepper diced"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v want %+v", got, want)
+	}
+}
+
+func qp(f float64) *float64 { return &f }
+
+func parsed(q float64, unit *Unit, food string) RawIngredient {
+	return RawIngredient{Quantity: qp(q), Unit: unit, Food: &Food{Name: food}, Display: "shown", Note: "a note"}
+}
+
+func TestIngredientLinesParsedQuantities(t *testing.T) {
+	cases := []struct {
+		name string
+		ing  RawIngredient
+		want Line
+	}{
+		{"no unit", parsed(2, nil, "apples"), Line{Text: "Apples", Quantity: 2}},
+		{"count unit by name", parsed(2, &Unit{Name: "can"}, "tomatoes"), Line{Text: "Tomatoes", Quantity: 2}},
+		{"count unit plural, any case", parsed(3, &Unit{Name: "x", PluralName: "Cloves"}, "garlic"), Line{Text: "Garlic", Quantity: 3}},
+		{"count unit by abbreviation", parsed(1, &Unit{Name: "packet-ish", Abbreviation: "Pkg."}, "yeast"), Line{Text: "Yeast", Quantity: 1}},
+		{"count unit by alias", parsed(2, &Unit{Name: "tin", Aliases: []Alias{{Name: "cans"}}}, "beans"), Line{Text: "Beans", Quantity: 2}},
+		{"irregular plural", parsed(2, &Unit{PluralName: "loaves"}, "bread"), Line{Text: "Bread", Quantity: 2}},
+		{"nameless unit", parsed(2, &Unit{}, "eggs"), Line{Text: "Eggs", Quantity: 2}},
+		{"measure unit", parsed(1, &Unit{Name: "cup", PluralName: "cups", Abbreviation: "c"}, "flour"), Line{Text: "Flour"}},
+		{"weight unit", parsed(2, &Unit{Name: "pound", Abbreviation: "lb"}, "beef"), Line{Text: "Beef"}},
+		{"fraction rounds up", parsed(0.5, nil, "onion"), Line{Text: "Onion", Quantity: 1}},
+		{"fraction above one", parsed(1.25, &Unit{Name: "head"}, "lettuce"), Line{Text: "Lettuce", Quantity: 2}},
+		{"float noise stays whole", parsed(2.0000000001, nil, "limes"), Line{Text: "Limes", Quantity: 2}},
+		{"zero is none", parsed(0, nil, "salt"), Line{Text: "Salt"}},
+		{"negative is none", parsed(-1, nil, "salt"), Line{Text: "Salt"}},
+		{"no quantity", RawIngredient{Food: &Food{Name: "pepper"}}, Line{Text: "Pepper"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := IngredientLines([]RawIngredient{c.ing})
+			if len(got) != 1 || got[0] != c.want {
+				t.Fatalf("got %+v want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestIngredientLinesUnparsedUnchanged(t *testing.T) {
+	q := qp(2)
+	got := IngredientLines([]RawIngredient{
+		{Note: "2 apples", Display: "2 apples", Quantity: q},
+		{Note: "4 Shallot", Quantity: q, Unit: &Unit{Name: "can"}},
+	})
+	want := []Line{{Text: "2 apples"}, {Text: "4 Shallot"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v want %+v", got, want)
+	}
+}
+
+func TestIngredientLinesMixedRecipe(t *testing.T) {
+	got := IngredientLines([]RawIngredient{
+		{Note: "SAUCE"},
+		{Note: "Red pepper"},
+		parsed(2, nil, "apples"),
+		parsed(1, &Unit{Name: "cup"}, "flour"),
+		{Note: "use Dizzy Cook dressing"},
+	})
+	want := []Line{{Text: "Red pepper"}, {Text: "Apples", Quantity: 2}, {Text: "Flour"}, {Text: "use Dizzy Cook dressing"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v want %+v", got, want)
 	}
 }
 
@@ -66,11 +138,11 @@ func TestIngredientLinesDropsBlank(t *testing.T) {
 
 func TestIngredientLinesCarriesFoodLabel(t *testing.T) {
 	got := IngredientLines([]RawIngredient{
-		{Display: "1 onion", Food: &Food{Name: "onion", Label: &Label{Name: " Produce "}}},
-		{Display: "2 eggs", Food: &Food{Name: "egg"}},
+		{Display: "1 onion", Quantity: qp(1), Food: &Food{Name: "onion", Label: &Label{Name: " Produce "}}},
+		{Display: "2 eggs", Quantity: qp(2), Food: &Food{Name: "egg"}},
 		{Note: "Salt"},
 	})
-	want := []Line{{Text: "1 onion", Label: "Produce"}, {Text: "2 eggs"}, {Text: "Salt"}}
+	want := []Line{{Text: "Onion", Label: "Produce", Quantity: 1}, {Text: "Egg", Quantity: 2}, {Text: "Salt"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
@@ -173,6 +245,24 @@ func TestExpandNestedDepthFirstWithLabels(t *testing.T) {
 	sort.Strings(f.fetched)
 	if !reflect.DeepEqual(f.fetched, []string{"a-slug", "b", "c", "d"}) {
 		t.Errorf("fetched = %v", f.fetched)
+	}
+}
+
+func TestExpandParsesSubrecipeLines(t *testing.T) {
+	f := newFakeRecipes(
+		recipe("a", RawIngredient{Note: "Lettuce"}, ref("b", "Dressing")),
+		recipe("b", parsed(2, &Unit{Name: "clove"}, "garlic"), parsed(0.25, &Unit{Name: "cup"}, "olive oil"), RawIngredient{Note: "Salt"}),
+	)
+	got, err := ExpandIngredients(context.Background(), f.fetch, "a-slug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Line{{Text: "Garlic", Quantity: 2}, {Text: "Olive oil"}, {Text: "Salt"}}
+	if len(got.Subrecipes) != 1 || !reflect.DeepEqual(got.Subrecipes[0].Lines, want) {
+		t.Fatalf("subs = %+v", got.Subrecipes)
+	}
+	if !reflect.DeepEqual(got.Lines, []Line{{Text: "Lettuce"}}) {
+		t.Errorf("lines = %+v", got.Lines)
 	}
 }
 

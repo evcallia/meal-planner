@@ -543,8 +543,10 @@ func TestRecipeIngredientsParsesRecipe(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"recipeIngredient":[
-			{"note":"diced","display":"1 red pepper diced","food":{"name":"red pepper","label":{"name":"Produce"}}},
+			{"note":"diced","display":"1 red pepper diced","quantity":1,"food":{"name":"red pepper","label":{"name":"Produce"}}},
 			{"note":"Salt","display":"Salt","food":null},
+			{"quantity":2,"unit":{"name":"Can","pluralName":"Cans","abbreviation":""},"food":{"name":"tomatoes"}},
+			{"quantity":1.5,"unit":{"name":"cup","abbreviation":"c"},"food":{"name":"flour"}},
 			{"title":"Sauce","note":"","display":""}]}`))
 	}}
 	c := New(f.server(t).URL, "tok", nil)
@@ -552,8 +554,8 @@ func TestRecipeIngredientsParsesRecipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Lines) != 2 || got.Lines[0] != (Line{Text: "1 red pepper diced", Label: "Produce"}) ||
-		got.Lines[1] != (Line{Text: "Salt"}) || len(got.Subrecipes) != 0 {
+	want := []Line{{Text: "Red pepper", Label: "Produce", Quantity: 1}, {Text: "Salt"}, {Text: "Tomatoes", Quantity: 2}, {Text: "Flour"}}
+	if !reflect.DeepEqual(got.Lines, want) || len(got.Subrecipes) != 0 {
 		t.Fatalf("got %+v", got)
 	}
 }

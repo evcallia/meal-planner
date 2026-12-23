@@ -522,7 +522,7 @@ func TestIngredientsEmptyIsList(t *testing.T) {
 	ta := newTestApp(t)
 	enableMealie(t, ta, &fakeMealie{})
 	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "tacos", Name: "Tacos"})
-	if resp := ta.GET("/api/mealie/recipes/r1/ingredients"); string(resp.Body) != `{"labels":[],"lines":[],"subrecipes":[]}`+"\n" {
+	if resp := ta.GET("/api/mealie/recipes/r1/ingredients"); string(resp.Body) != `{"labels":[],"lines":[],"quantities":[],"subrecipes":[]}`+"\n" {
 		t.Errorf("body = %q", resp.Body)
 	}
 }
@@ -539,9 +539,9 @@ func TestIngredientsIncludeSubrecipes(t *testing.T) {
 	enableMealie(t, ta, f)
 	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "salad", Name: "Salad"})
 	resp := ta.GET("/api/mealie/recipes/r1/ingredients")
-	want := `{"labels":[""],"lines":["Lettuce"],"subrecipes":[` +
-		`{"error":"","hint":"1/4 cup dressing","id":"d1","labels":["Pantry"],"lines":["Olive oil"],"name":"Dressing","path":[]},` +
-		`{"error":"not_found","hint":"","id":"x9","labels":[],"lines":[],"name":"Croutons","path":["Dressing"]}]}` + "\n"
+	want := `{"labels":[""],"lines":["Lettuce"],"quantities":[0],"subrecipes":[` +
+		`{"error":"","hint":"1/4 cup dressing","id":"d1","labels":["Pantry"],"lines":["Olive oil"],"name":"Dressing","path":[],"quantities":[0]},` +
+		`{"error":"not_found","hint":"","id":"x9","labels":[],"lines":[],"name":"Croutons","path":["Dressing"],"quantities":[]}]}` + "\n"
 	if resp.Status != 200 || string(resp.Body) != want {
 		t.Errorf("status = %d body = %s", resp.Status, resp.Body)
 	}

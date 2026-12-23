@@ -20,6 +20,8 @@ interface ReviewLine {
   ticked: boolean;
   // Mealie's food label for the original line; kept when the text is edited.
   label: string;
+  // Set only for a line Mealie gave a count; edited as text, read by lineQuantity.
+  qty?: string;
 }
 
 // The recipe's own lines (sub false) or a referenced recipe's; lines are attributed to recipeId.
@@ -55,8 +57,19 @@ export function formatMealDate(date: string): string {
   return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-const toLines = (lines: string[], labels?: string[]): ReviewLine[] =>
-  lines.map((text, i) => ({ text, ticked: true, label: labels?.[i]?.trim() ?? '' }));
+const MAX_QUANTITY = 999;
+
+const toLines = (lines: string[], labels?: string[], quantities?: number[]): ReviewLine[] =>
+  lines.map((text, i) => {
+    const q = quantities?.[i] ?? 0;
+    return { text, ticked: true, label: labels?.[i]?.trim() ?? '', ...(q > 0 ? { qty: String(q) } : {}) };
+  });
+
+// A blank or invalid count is one; the server rejects more than MAX_QUANTITY.
+function lineQuantity(l: ReviewLine): number {
+  const n = /^\s*\d+\s*$/.test(l.qty ?? '') ? Number(l.qty) : 1;
+  return Math.min(Math.max(n, 1), MAX_QUANTITY);
+}
 
 let nextGid = 0;
 
@@ -80,7 +93,7 @@ function subGroups(subs: MealieSubrecipe[], path: string[], ancestors: string[])
       ...(r.hint ? { hint: r.hint } : {}),
       path: [...path, ...(r.path ?? [])], ancestors: [...ancestors, ...stack],
       ...(r.error ? { error: r.error } : {}),
-      lines: r.error ? [] : toLines(r.lines, r.labels),
+      lines: r.error ? [] : toLines(r.lines, r.labels, r.quantities),
     });
     stack.push(r.id);
   }
@@ -99,9 +112,9 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   const load = useCallback((sel: ItemizeSelection) => {
     setStates(prev => ({ ...prev, [sel.key]: { status: 'loading' } }));
     getMealieIngredients(sel.recipeId)
-      .then(({ lines, labels, subrecipes }) => {
+      .then(({ lines, labels, quantities, subrecipes }) => {
         const groups: LineGroup[] = [
-          { gid: nextGid++, recipeId: sel.recipeId, name: sel.name, sub: false, path: [], ancestors: [], lines: toLines(lines, labels) },
+          { gid: nextGid++, recipeId: sel.recipeId, name: sel.name, sub: false, path: [], ancestors: [], lines: toLines(lines, labels, quantities) },
           ...subGroups(subrecipes ?? [], [], [sel.recipeId]),
         ];
         setStates(prev => ({ ...prev, [sel.key]: { status: 'loaded', groups } }));
@@ -134,8 +147,8 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   const retrySub = (key: string, g: LineGroup) => {
     patchGroup(key, g.gid, cur => [{ ...cur, error: undefined, loading: true }]);
     getMealieIngredients(g.recipeId, { ref: true })
-      .then(({ lines, labels, subrecipes }) => patchGroup(key, g.gid, cur => [
-        { ...cur, loading: false, lines: toLines(lines, labels) },
+      .then(({ lines, labels, quantities, subrecipes }) => patchGroup(key, g.gid, cur => [
+        { ...cur, loading: false, lines: toLines(lines, labels, quantities) },
         ...subGroups(subrecipes ?? [], [...cur.path, cur.name], [...cur.ancestors, cur.recipeId]),
       ]))
       .catch((err: unknown) => {
@@ -151,10 +164,14 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
     return s?.status === 'loaded' ? [{ sel, groups: s.groups }] : [];
   });
   // Each line is attributed to the recipe it was reviewed under, edited or not.
-  const items = loaded.flatMap(({ groups }) => groups.flatMap(g => g.lines.filter(isSent).map(l => ({
-    name: l.text.trim(), recipe_id: g.recipeId, recipe_name: g.name,
-    ...(l.label ? { category: l.label } : {}),
-  }))));
+  const items = loaded.flatMap(({ groups }) => groups.flatMap(g => g.lines.filter(isSent).map(l => {
+    const quantity = lineQuantity(l);
+    return {
+      name: l.text.trim(), recipe_id: g.recipeId, recipe_name: g.name,
+      ...(l.label ? { category: l.label } : {}),
+      ...(quantity > 1 ? { quantity } : {}),
+    };
+  })));
   // One entry per meal line, though several of its recipes may be selected.
   const meals = loaded.flatMap(({ sel }) => (sel.meal ? [sel.meal] : []))
     .filter((m, i, all) => all.findIndex(o => o.date === m.date && o.line_index === m.line_index) === i);
@@ -261,6 +278,16 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
                             onChange={e => updateLine(sel.key, g.gid, i, { ticked: e.target.checked })}
                             className="w-4 h-4"
                           />
+                          {line.qty !== undefined && (
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-label="Quantity"
+                              value={line.qty}
+                              onChange={e => updateLine(sel.key, g.gid, i, { qty: e.target.value })}
+                              className={`w-10 px-1 py-1 text-sm text-center rounded border border-gray-200 dark:border-gray-700 bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
+                            />
+                          )}
                           <input
                             type="text"
                             aria-label="Ingredient"

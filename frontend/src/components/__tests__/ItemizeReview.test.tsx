@@ -110,6 +110,64 @@ describe('ItemizeReview', () => {
     expect(sentBody().items).toEqual([{ ...tacos('Red onion'), category: 'Produce' }, tacos('2 eggs'), tacos('Salt')])
   })
 
+  describe('counts from parsed lines', () => {
+    it('shows an editable quantity only on lines Mealie gave a count', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Apples', 'Flour', '2 lbs beef'], quantities: [2, 0, 0] })
+      renderReview([tacosMon])
+      await screen.findByDisplayValue('Apples')
+      const qtys = screen.getAllByRole('textbox', { name: 'Quantity' })
+      expect(qtys).toHaveLength(1)
+      expect(qtys[0]).toHaveValue('2')
+      expect(within(qtys[0].closest('li')!).getByDisplayValue('Apples')).toBeInTheDocument()
+    })
+
+    it('sends the count, edited or not, and omits it for one', async () => {
+      mockIngredients.mockResolvedValue({
+        lines: ['Apples', 'Onion', 'Tomatoes', 'Limes', 'Flour'], quantities: [2, 1, 2, 3, 0], labels: ['Produce', '', '', '', ''],
+      })
+      renderReview([tacosMon])
+      await screen.findByDisplayValue('Apples')
+      const [, , tomatoes, limes] = screen.getAllByRole('textbox', { name: 'Quantity' })
+      fireEvent.change(tomatoes, { target: { value: '5' } })
+      fireEvent.change(limes, { target: { value: '' } })
+      fireEvent.change(screen.getByDisplayValue('Apples'), { target: { value: 'Green apples' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Add 5 items' }))
+      await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+      expect(sentBody().items).toEqual([
+        { ...tacos('Green apples'), category: 'Produce', quantity: 2 },
+        tacos('Onion'),
+        { ...tacos('Tomatoes'), quantity: 5 },
+        tacos('Limes'),
+        tacos('Flour'),
+      ])
+    })
+
+    it('clamps a count past the limit and reads junk as one', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Apples', 'Pears'], quantities: [2, 2] })
+      renderReview([tacosMon])
+      await screen.findByDisplayValue('Apples')
+      const [apples, pears] = screen.getAllByRole('textbox', { name: 'Quantity' })
+      fireEvent.change(apples, { target: { value: '5000' } })
+      fireEvent.change(pears, { target: { value: '2x' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
+      await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+      expect(sentBody().items).toEqual([{ ...tacos('Apples'), quantity: 999 }, tacos('Pears')])
+    })
+
+    it('carries sub-recipe counts', async () => {
+      mockIngredients.mockResolvedValue({
+        lines: ['Lettuce'], quantities: [0],
+        subrecipes: [{ id: 'dz', name: 'Dressing', lines: ['Garlic', 'Olive oil'], quantities: [3, 0] }],
+      })
+      renderReview([tacosMon])
+      const group = await screen.findByRole('group', { name: 'Dressing' })
+      expect(within(group).getByRole('textbox', { name: 'Quantity' })).toHaveValue('3')
+      fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
+      await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+      expect(sentBody().items).toContainEqual({ name: 'Garlic', recipe_id: 'dz', recipe_name: 'Dressing', quantity: 3 })
+    })
+  })
+
   it('sends no category when the server returns no labels', async () => {
     renderReview([tacosMon])
     fireEvent.click(await screen.findByRole('button', { name: 'Add 3 items' }))

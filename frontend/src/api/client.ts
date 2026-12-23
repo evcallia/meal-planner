@@ -986,12 +986,15 @@ export interface MealieSubrecipe {
   path?: string[];
   lines: string[];
   labels?: string[];
+  quantities?: number[];
   error?: string;
 }
 
+// quantities: a whole-item count per line, 0 when the line carries none.
 export interface MealieIngredients {
   lines: string[];
   labels?: string[];
+  quantities?: number[];
   subrecipes?: MealieSubrecipe[];
 }
 
@@ -1019,7 +1022,8 @@ export async function setItemizeAttribution(batch: string, undone: boolean): Pro
 }
 
 export async function itemizeGroceries(body: {
-  items: { name: string; recipe_id: string; recipe_name: string; category?: string }[];
+  // quantity: units to add, omitted for one.
+  items: { name: string; recipe_id: string; recipe_name: string; category?: string; quantity?: number }[];
   meals: { date: string; line_index: number }[];
 }): Promise<ItemizeResult> {
   return fetchAPI<ItemizeResult>('/grocery/itemize', { method: 'POST', body: JSON.stringify(body) });

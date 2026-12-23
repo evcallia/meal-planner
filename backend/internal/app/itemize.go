@@ -40,12 +40,20 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 			RecipeID   string `json:"recipe_id"`
 			RecipeName string `json:"recipe_name"`
 			Category   string `json:"category"`
+			// Quantity is the units to add; 0 means 1.
+			Quantity int `json:"quantity"`
 		} `json:"items"`
 		Meals []itemizeMeal `json:"meals"`
 	}
 	if _, err := httpx.DecodeBody(r, &payload); err != nil {
 		httpx.ValidationError(w, "Invalid request body")
 		return
+	}
+	for _, it := range payload.Items {
+		if it.Quantity < 0 || it.Quantity > maxItemizeQuantity {
+			httpx.ValidationError(w, "Invalid quantity")
+			return
+		}
 	}
 	dates := make([]time.Time, len(payload.Meals))
 	for i, m := range payload.Meals {
@@ -85,12 +93,13 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 			if name == "" {
 				continue
 			}
-			row, prev, err := bumpUnchecked(tx, open, name)
+			units := max(it.Quantity, 1)
+			row, prev, err := bumpUnchecked(tx, open, name, units)
 			if err != nil {
 				return err
 			}
 			if row != nil {
-				if err := linkMealieUnit(tx, batch, i, row.Name, it.RecipeID, it.RecipeName); err != nil {
+				if err := linkMealieUnits(tx, batch, i, row.Name, it.RecipeID, it.RecipeName, units); err != nil {
 					return err
 				}
 				bumpCount++
@@ -109,14 +118,14 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 					return err
 				}
 			}
-			row, newSection, err := createItemizedRow(tx, name, it.Category)
+			row, newSection, err := createItemizedRow(tx, name, it.Category, units)
 			if err != nil {
 				return err
 			}
 			if newSection {
 				createdSections = append(createdSections, row.SectionID)
 			}
-			if err := linkMealieUnit(tx, batch, i, row.Name, it.RecipeID, it.RecipeName); err != nil {
+			if err := linkMealieUnits(tx, batch, i, row.Name, it.RecipeID, it.RecipeName, units); err != nil {
 				return err
 			}
 			// Later names in this request must see the row just created.
@@ -226,9 +235,13 @@ func (a *App) handleItemizeAttribution(w http.ResponseWriter, r *http.Request, _
 	httpx.WriteJSON(w, http.StatusOK, J{"sections": result})
 }
 
-// linkMealieUnit attributes one unit of the row named name to a Mealie recipe;
-// a blank recipe id adds nothing. The title is the synced one, else recipeName.
-func linkMealieUnit(tx *gorm.DB, batch uuid.UUID, seq int, name, recipeID, recipeName string) error {
+// maxItemizeQuantity bounds one line's units; each unit is one attribution row.
+const maxItemizeQuantity = 999
+
+// linkMealieUnits attributes units of the row named name to a Mealie recipe,
+// one link per unit; a blank recipe id adds nothing. The title is the synced
+// one, else recipeName.
+func linkMealieUnits(tx *gorm.DB, batch uuid.UUID, seq int, name, recipeID, recipeName string, units int) error {
 	recipeID = strings.TrimSpace(recipeID)
 	if recipeID == "" {
 		return nil
@@ -238,10 +251,15 @@ func linkMealieUnit(tx *gorm.DB, batch uuid.UUID, seq int, name, recipeID, recip
 		recipeName = rec.Name
 	}
 	k := keyOf(name, false)
-	return tx.Create(&models.MealieLink{
-		Batch: batch, MPName: k.name, MPChecked: false,
-		RecipeID: recipeID, RecipeName: strings.TrimSpace(recipeName), CreatedAt: models.NowUTC(), Seq: seq,
-	}).Error
+	now := models.NowUTC()
+	links := make([]models.MealieLink, units)
+	for u := range links {
+		links[u] = models.MealieLink{
+			Batch: batch, MPName: k.name, MPChecked: false,
+			RecipeID: recipeID, RecipeName: strings.TrimSpace(recipeName), CreatedAt: now, Seq: seq,
+		}
+	}
+	return tx.Create(&links).Error
 }
 
 func hasOpenRow(open []*models.GroceryItem, name string) bool {
@@ -266,9 +284,9 @@ func itemizeDetail(added, bumped int) string {
 	return strings.Join(parts, ", ") + " from recipes"
 }
 
-// bumpUnchecked adds one unit to the first open row of the same name whose
+// bumpUnchecked adds units to the first open row of the same name whose
 // quantity is a plain count and returns it with its prior quantity; nil means none qualifies.
-func bumpUnchecked(tx *gorm.DB, open []*models.GroceryItem, name string) (*models.GroceryItem, *string, error) {
+func bumpUnchecked(tx *gorm.DB, open []*models.GroceryItem, name string, units int) (*models.GroceryItem, *string, error) {
 	want := strings.ToLower(name)
 	for _, row := range open {
 		if strings.ToLower(strings.TrimSpace(row.Name)) != want {
@@ -279,7 +297,7 @@ func bumpUnchecked(tx *gorm.DB, open []*models.GroceryItem, name string) (*model
 			continue
 		}
 		prev := row.Quantity
-		grocery.SetQuantity(row, n+1)
+		grocery.SetQuantity(row, n+units)
 		err := tx.Model(&models.GroceryItem{}).Where("id = ?", row.ID).
 			Updates(map[string]any{"quantity": row.Quantity, "updated_at": models.NowUTC()}).Error
 		if err != nil {
@@ -290,10 +308,10 @@ func bumpUnchecked(tx *gorm.DB, open []*models.GroceryItem, name string) (*model
 	return nil, nil, nil
 }
 
-// createItemizedRow appends a one-unit row in the item's remembered section,
+// createItemizedRow appends a row of units in the item's remembered section,
 // else its source category, else "Uncategorized", with its remembered store;
 // newSection reports that the section was created for it.
-func createItemizedRow(tx *gorm.DB, name, category string) (row *models.GroceryItem, newSection bool, err error) {
+func createItemizedRow(tx *gorm.DB, name, category string, units int) (row *models.GroceryItem, newSection bool, err error) {
 	sectionID, newSection, err := grocery.PlaceSection(tx, name, category, models.NowUTC())
 	if err != nil {
 		return nil, false, err
@@ -314,5 +332,6 @@ func createItemizedRow(tx *gorm.DB, name, category string) (row *models.GroceryI
 		GlobalPosition: maxGlobal.P + 1,
 		StoreID:        storeDefaultFor(tx, name),
 	}
+	grocery.SetQuantity(row, units)
 	return row, newSection, tx.Create(row).Error
 }

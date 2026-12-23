@@ -89,19 +89,21 @@ func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ 
 		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
 		return
 	}
-	texts, labels := splitLines(ings.Lines)
+	texts, labels, qtys := splitLines(ings.Lines)
 	subs := make([]map[string]any, 0, len(ings.Subrecipes))
 	for _, sub := range ings.Subrecipes {
 		if sub.Err != "" {
 			log.Printf("mealie: subrecipe %q of %q: %s", sub.ID, key, sub.Err)
 		}
-		st, sl := splitLines(sub.Lines)
+		st, sl, sq := splitLines(sub.Lines)
 		subs = append(subs, map[string]any{
 			"id": sub.ID, "name": sub.Name, "hint": sub.Hint, "path": sub.Path,
-			"lines": st, "labels": sl, "error": sub.Err,
+			"lines": st, "labels": sl, "quantities": sq, "error": sub.Err,
 		})
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"lines": texts, "labels": labels, "subrecipes": subs})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"lines": texts, "labels": labels, "quantities": qtys, "subrecipes": subs,
+	})
 }
 
 var recipeSlugRe = regexp.MustCompile(`^[a-z0-9-]{1,200}$`)
@@ -114,13 +116,15 @@ func validRecipeKey(s string) bool {
 	return recipeSlugRe.MatchString(s)
 }
 
-func splitLines(lines []mealie.Line) (texts, labels []string) {
-	texts, labels = []string{}, []string{}
+// splitLines returns parallel arrays; a quantity of 0 means none is carried.
+func splitLines(lines []mealie.Line) (texts, labels []string, qtys []int) {
+	texts, labels, qtys = []string{}, []string{}, []int{}
 	for _, l := range lines {
 		texts = append(texts, l.Text)
 		labels = append(labels, l.Label)
+		qtys = append(qtys, l.Quantity)
 	}
-	return texts, labels
+	return texts, labels, qtys
 }
 
 // handleMealieSync refreshes the name table; a sync within the throttle
