@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
+import { useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { autoLinkUrls } from '../utils/autolink';
 import { lineRecipeId, unlinkLine } from '../utils/mealieLink';
@@ -65,7 +65,10 @@ export function MealItem({
   const decodedHtml = decodeHtmlEntities(html);
   const hasRecipe = lineRecipeId(decodedHtml) !== null;
   const missing = hasRecipe && recipeMissing;
-  const { html: linkedHtml, recipeHref } = displayHtml(sanitizeHtml(autoLinkUrls(missing ? unlinkLine(decodedHtml) : decodedHtml)));
+  const { html: linkedHtml, recipeHref } = useMemo(
+    () => displayHtml(sanitizeHtml(autoLinkUrls(missing ? unlinkLine(decodedHtml) : decodedHtml))),
+    [decodedHtml, missing],
+  );
   const textRef = useRef<HTMLSpanElement>(null);
   const recipeMenuRef = useRef<HTMLDivElement>(null);
   const recipeButtonRef = useRef<HTMLButtonElement>(null);
@@ -284,7 +287,7 @@ export function MealItem({
         <span
           ref={textRef}
           onClick={(e) => {
-            // A recipe link without a URL isn't navigable, so it edits like plain text.
+            // Auto-linked URLs navigate; everything else, recipe name included, edits.
             if (!(e.target as HTMLElement).closest('a[href]')) {
               onTextClick();
             }
