@@ -49,9 +49,18 @@ func (a *App) handleItemize(w http.ResponseWriter, r *http.Request, _ *session.U
 		httpx.ValidationError(w, "Invalid request body")
 		return
 	}
+	if len(payload.Items) > maxItemizeItems || len(payload.Meals) > maxItemizeItems {
+		httpx.ValidationError(w, "Too many items")
+		return
+	}
 	for _, it := range payload.Items {
 		if it.Quantity < 0 || it.Quantity > maxItemizeQuantity {
 			httpx.ValidationError(w, "Invalid quantity")
+			return
+		}
+		if len(it.Name) > maxItemizeText || len(it.RecipeID) > maxItemizeText ||
+			len(it.RecipeName) > maxItemizeText || len(it.Category) > maxItemizeText {
+			httpx.ValidationError(w, "Item text too long")
 			return
 		}
 	}
@@ -235,12 +244,16 @@ func (a *App) handleItemizeAttribution(w http.ResponseWriter, r *http.Request, _
 	httpx.WriteJSON(w, http.StatusOK, J{"sections": result})
 }
 
-// maxItemizeQuantity bounds one line's units; each unit is one attribution row.
-const maxItemizeQuantity = 999
+// Request bounds: lines (and meals) per request, units per line, bytes per text field.
+const (
+	maxItemizeItems    = 500
+	maxItemizeQuantity = 999
+	maxItemizeText     = 500
+)
 
-// linkMealieUnits attributes units of the row named name to a Mealie recipe,
-// one link per unit; a blank recipe id adds nothing. The title is the synced
-// one, else recipeName.
+// linkMealieUnits attributes units of the row named name to a Mealie recipe
+// in one link; a blank recipe id adds nothing. The title is the synced one,
+// else recipeName.
 func linkMealieUnits(tx *gorm.DB, batch uuid.UUID, seq int, name, recipeID, recipeName string, units int) error {
 	recipeID = strings.TrimSpace(recipeID)
 	if recipeID == "" {
@@ -251,15 +264,10 @@ func linkMealieUnits(tx *gorm.DB, batch uuid.UUID, seq int, name, recipeID, reci
 		recipeName = rec.Name
 	}
 	k := keyOf(name, false)
-	now := models.NowUTC()
-	links := make([]models.MealieLink, units)
-	for u := range links {
-		links[u] = models.MealieLink{
-			Batch: batch, MPName: k.name, MPChecked: false,
-			RecipeID: recipeID, RecipeName: strings.TrimSpace(recipeName), CreatedAt: now, Seq: seq,
-		}
-	}
-	return tx.Create(&links).Error
+	return tx.Create(&models.MealieLink{
+		Batch: batch, MPName: k.name, MPChecked: false, Units: units,
+		RecipeID: recipeID, RecipeName: strings.TrimSpace(recipeName), CreatedAt: models.NowUTC(), Seq: seq,
+	}).Error
 }
 
 func hasOpenRow(open []*models.GroceryItem, name string) bool {

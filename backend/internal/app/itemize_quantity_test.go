@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"mealplanner/internal/mealie"
@@ -141,4 +143,62 @@ func TestItemizeQuantityUndoRedoRestoresCounts(t *testing.T) {
 	if got := refsOf(listedItem(t, ta, "Lime", false)); !sameRefs(got, []ref{{"mealie:a1", "Pie", 2}}) {
 		t.Errorf("lime refs after redo = %v", got)
 	}
+}
+
+func TestItemizeQuantityStoresOneLinkPerLine(t *testing.T) {
+	ta := newItemizeApp(t)
+	itemizeRecipes(t, ta, []map[string]any{qtyLine("Apples", maxItemizeQuantity, "a1", "Pie"), line("Apples", "a1", "Pie")})
+	var links []models.MealieLink
+	ta.App.DB.Order("seq").Find(&links)
+	if len(links) != 2 || links[0].Units != maxItemizeQuantity || links[1].Units != 1 {
+		t.Fatalf("links = %+v", links)
+	}
+	if got := refsOf(listedItem(t, ta, "Apples", false)); !sameRefs(got, []ref{{"mealie:a1", "Pie", maxItemizeQuantity + 1}}) {
+		t.Errorf("refs = %v", got)
+	}
+}
+
+func TestMealieRefsReadZeroUnitsAsOne(t *testing.T) {
+	ta := newItemizeApp(t)
+	itemizeRecipes(t, ta, []map[string]any{line("Lime", "a1", "Tacos")})
+	ta.App.DB.Model(&models.MealieLink{}).Where("1 = 1").Update("units", 0)
+	if got := refsOf(listedItem(t, ta, "Lime", false)); !sameRefs(got, []ref{{"mealie:a1", "Tacos", 1}}) {
+		t.Errorf("refs = %v", got)
+	}
+}
+
+func TestItemizeCapsRequestSize(t *testing.T) {
+	ta := newItemizeApp(t)
+	many := func(n int, f func(i int) map[string]any) []map[string]any {
+		out := make([]map[string]any, n)
+		for i := range out {
+			out[i] = f(i)
+		}
+		return out
+	}
+	long := strings.Repeat("x", maxItemizeText+1)
+	cases := map[string]map[string]any{
+		"items": {"items": many(maxItemizeItems+1, func(i int) map[string]any { return line(fmt.Sprint("Item ", i), "", "") }), "meals": []any{}},
+		"meals": {"items": []any{}, "meals": many(maxItemizeItems+1, func(i int) map[string]any {
+			return map[string]any{"date": "2024-02-15", "line_index": i}
+		})},
+		"name":        {"items": []map[string]any{line(long, "", "")}, "meals": []any{}},
+		"recipe_id":   {"items": []map[string]any{line("Lime", long, "")}, "meals": []any{}},
+		"recipe_name": {"items": []map[string]any{line("Lime", "a1", long)}, "meals": []any{}},
+		"category":    {"items": []map[string]any{{"name": "Lime", "category": long}}, "meals": []any{}},
+	}
+	for name, body := range cases {
+		if resp := ta.POST("/api/grocery/itemize", body); resp.Status != 422 {
+			t.Errorf("%s: status = %d", name, resp.Status)
+		}
+	}
+	var rows, links int64
+	ta.App.DB.Model(&models.GroceryItem{}).Count(&rows)
+	ta.App.DB.Model(&models.MealieLink{}).Count(&links)
+	if rows != 0 || links != 0 {
+		t.Errorf("rows = %d links = %d", rows, links)
+	}
+	ok := many(maxItemizeItems, func(i int) map[string]any { return line(fmt.Sprint("Item ", i), "a1", "Pie") })
+	ok[0]["name"] = strings.Repeat("y", maxItemizeText)
+	itemizeRecipes(t, ta, ok)
 }

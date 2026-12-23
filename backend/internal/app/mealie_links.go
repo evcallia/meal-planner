@@ -46,8 +46,12 @@ func mealieRefsByKey(db *gorm.DB, keys []rowKey) map[string][]recipekeeper.Recip
 		return out
 	}
 	ids := make([]string, 0, len(links))
+	seenID := map[string]bool{}
 	for _, l := range links {
-		ids = append(ids, l.RecipeID)
+		if !seenID[l.RecipeID] {
+			seenID[l.RecipeID] = true
+			ids = append(ids, l.RecipeID)
+		}
 	}
 	var recipes []models.MealieRecipe
 	db.Where("id IN ?", ids).Find(&recipes)
@@ -59,8 +63,9 @@ func mealieRefsByKey(db *gorm.DB, keys []rowKey) map[string][]recipekeeper.Recip
 	for _, l := range links {
 		k := recipekeeper.RowKey(l.MPName, l.MPChecked)
 		dedupe := k + "|" + l.RecipeID
+		units := max(l.Units, 1)
 		if i, seen := idx[dedupe]; seen {
-			out[k][i].Count++
+			out[k][i].Count += units
 			continue
 		}
 		title, ok := titles[l.RecipeID]
@@ -68,7 +73,7 @@ func mealieRefsByKey(db *gorm.DB, keys []rowKey) map[string][]recipekeeper.Recip
 			title = l.RecipeName
 		}
 		idx[dedupe] = len(out[k])
-		out[k] = append(out[k], recipekeeper.RecipeRef{ID: mealieRefPrefix + l.RecipeID, Title: title, Count: 1})
+		out[k] = append(out[k], recipekeeper.RecipeRef{ID: mealieRefPrefix + l.RecipeID, Title: title, Count: units})
 	}
 	return out
 }

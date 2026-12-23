@@ -16,7 +16,7 @@ type MealieRecipe struct {
 	SyncedAt time.Time `gorm:"type:timestamp"`
 }
 
-// MealieLink attributes one unit of a grocery row to a Mealie recipe. Like
+// MealieLink attributes Units units of a grocery row to a Mealie recipe. Like
 // RecipeKeeperLink it addresses the row by collapse key (MPName normalized,
 // MPChecked), so links survive the id churn of PUT /api/grocery.
 // DetachedAt is set while no row has the key; UndoneAt while its itemize is undone.
@@ -29,6 +29,7 @@ type MealieLink struct {
 	RecipeName string    `gorm:"type:text"`
 	CreatedAt  time.Time
 	Seq        int // order within one itemize request
+	Units      int `gorm:"not null;default:1"`
 	DetachedAt *time.Time
 	UndoneAt   *time.Time
 }
