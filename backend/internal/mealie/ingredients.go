@@ -62,50 +62,78 @@ type Label struct {
 	Name string `json:"name"`
 }
 
-// Line is one ingredient line, its food's label ("" when none) and the
-// whole-item count to buy (0 when none is carried).
+// Line is one ingredient line, its food's label ("" when none), the
+// whole-item count to buy (0 when none is carried) and, for a parsed line,
+// Mealie's full text with measurements ("" when it adds nothing). Header is
+// the section title or all-caps header line(s) just above it, " · "-joined.
 type Line struct {
 	Text     string
 	Label    string
 	Quantity int
+	Detail   string
+	Header   string
 }
 
 // IngredientLines turns Mealie ingredients into lines. A parsed ingredient
 // (a food with a name) becomes the food name plus its count (see itemCount);
-// a nameless food keeps Display, otherwise Note holds the raw text. Title is
-// a section label and is ignored, as is a line that references a recipe (see
+// a nameless food keeps Display, otherwise Note holds the raw text. Titles
+// and all-caps lines become the next line's Header; headers with no line
+// after them are dropped. A line that references a recipe is skipped (see
 // ExpandIngredients); a reference with no id or slug falls back to Display.
 func IngredientLines(ings []RawIngredient) []Line {
 	out := []Line{}
+	var headers []string
+	add := func(l Line) {
+		l.Header = strings.Join(headers, " · ")
+		headers = nil
+		out = append(out, l)
+	}
 	for _, ing := range ings {
+		if t := strings.TrimSpace(ing.Title); t != "" {
+			headers = []string{t}
+		}
 		if ing.ReferencedRecipe.key() != "" {
 			continue
 		}
 		if ing.Food != nil && strings.TrimSpace(ing.Food.Name) != "" {
 			l := Line{Text: titleCase(ing.Food.Name), Quantity: itemCount(ing)}
+			if d := strings.TrimSpace(ing.Display); !strings.EqualFold(d, l.Text) {
+				l.Detail = d
+			}
 			if ing.Food.Label != nil {
 				l.Label = strings.TrimSpace(ing.Food.Label.Name)
 			}
-			out = append(out, l)
+			add(l)
 			continue
 		}
-		line := strings.TrimSpace(ing.Note)
-		if ing.Food != nil && strings.TrimSpace(ing.Display) != "" {
-			line = strings.TrimSpace(ing.Display)
+		line := unparsedText(ing)
+		if line == "" {
+			continue
 		}
-		if line == "" && ing.ReferencedRecipe != nil {
-			line = strings.TrimSpace(ing.Display)
-		}
-		if line == "" || isAllCapsHeader(line) {
+		if isAllCapsHeader(line) {
+			headers = append(headers, line)
 			continue
 		}
 		l := Line{Text: line}
 		if ing.Food != nil && ing.Food.Label != nil {
 			l.Label = strings.TrimSpace(ing.Food.Label.Name)
 		}
-		out = append(out, l)
+		add(l)
 	}
 	return out
+}
+
+// unparsedText is the text of a line with no named food: Display for a
+// nameless food or an unresolvable reference, else Note.
+func unparsedText(ing RawIngredient) string {
+	line := strings.TrimSpace(ing.Note)
+	if ing.Food != nil && strings.TrimSpace(ing.Display) != "" {
+		line = strings.TrimSpace(ing.Display)
+	}
+	if line == "" && ing.ReferencedRecipe != nil {
+		line = strings.TrimSpace(ing.Display)
+	}
+	return line
 }
 
 // countUnits are units that name whole items to buy, singular and plural.

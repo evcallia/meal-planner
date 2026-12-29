@@ -89,20 +89,20 @@ func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ 
 		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
 		return
 	}
-	texts, labels, qtys := splitLines(ings.Lines)
+	texts, labels, qtys, details, headers := splitLines(ings.Lines)
 	subs := make([]map[string]any, 0, len(ings.Subrecipes))
 	for _, sub := range ings.Subrecipes {
 		if sub.Err != "" {
 			log.Printf("mealie: subrecipe %q of %q: %s", sub.ID, key, sub.Err)
 		}
-		st, sl, sq := splitLines(sub.Lines)
+		st, sl, sq, sd, sh := splitLines(sub.Lines)
 		subs = append(subs, map[string]any{
 			"id": sub.ID, "name": sub.Name, "hint": sub.Hint, "path": sub.Path,
-			"lines": st, "labels": sl, "quantities": sq, "error": sub.Err,
+			"lines": st, "labels": sl, "quantities": sq, "details": sd, "headers": sh, "error": sub.Err,
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"lines": texts, "labels": labels, "quantities": qtys, "subrecipes": subs,
+		"lines": texts, "labels": labels, "quantities": qtys, "details": details, "headers": headers, "subrecipes": subs,
 	})
 }
 
@@ -117,14 +117,16 @@ func validRecipeKey(s string) bool {
 }
 
 // splitLines returns parallel arrays; a quantity of 0 means none is carried.
-func splitLines(lines []mealie.Line) (texts, labels []string, qtys []int) {
-	texts, labels, qtys = []string{}, []string{}, []int{}
+func splitLines(lines []mealie.Line) (texts, labels []string, qtys []int, details, headers []string) {
+	texts, labels, qtys, details, headers = []string{}, []string{}, []int{}, []string{}, []string{}
 	for _, l := range lines {
 		texts = append(texts, l.Text)
 		labels = append(labels, l.Label)
 		qtys = append(qtys, l.Quantity)
+		details = append(details, l.Detail)
+		headers = append(headers, l.Header)
 	}
-	return texts, labels, qtys
+	return texts, labels, qtys, details, headers
 }
 
 // handleMealieSync refreshes the name table; a sync within the throttle

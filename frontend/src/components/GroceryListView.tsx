@@ -120,6 +120,15 @@ export function GroceryListView({
   const [toolbarExpanded, setToolbarExpanded] = useState(() => {
     try { return localStorage.getItem('meal-planner-toolbar-expanded') !== 'false'; } catch { return true; }
   });
+  // Recipe chips start collapsed; only an explicit open is remembered.
+  const [recipeFiltersOpen, setRecipeFiltersOpen] = useState(() => {
+    try { return localStorage.getItem('meal-planner-recipe-filters-open') === 'true'; } catch { return false; }
+  });
+  const toggleRecipeFilters = () => {
+    const next = !recipeFiltersOpen;
+    setRecipeFiltersOpen(next);
+    try { localStorage.setItem('meal-planner-recipe-filters-open', String(next)); } catch {}
+  };
   const [quickAddSection, setQuickAddSection] = useState('');
   const [quickAddQuantity, setQuickAddQuantity] = useState(0);
   const [quickAddItemName, setQuickAddItemName] = useState('');
@@ -1281,8 +1290,11 @@ export function GroceryListView({
         )}
       </div>
 
+      {/* Filter chips scroll inside the sticky card when they outgrow it. */}
+      {toolbarExpanded && (
+      <div data-testid="filter-chips" className="max-h-[45vh] overflow-y-auto overscroll-contain -mx-1 px-1">
       {/* Store filter bar — collapsible */}
-      {toolbarExpanded && !hideStores && (
+      {!hideStores && (
         <StoreFilterBar
           stores={visibleStores}
           selectedStoreIds={selectedStoreIds}
@@ -1303,7 +1315,22 @@ export function GroceryListView({
           Only rendered when there's at least one recipe chip: on a phone,
           two chip rows already cost scarce space above the list, so an
           empty recipe row never reserves that space for nothing. */}
-      {toolbarExpanded && !hideRecipes && visibleRecipeChips.length > 0 && (
+      {!hideRecipes && visibleRecipeChips.length > 0 && (
+        <div>
+        <button
+          onClick={toggleRecipeFilters}
+          aria-expanded={recipeFiltersOpen}
+          className="flex items-center gap-1 pb-2 text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+        >
+          <svg aria-hidden="true" className={`w-3 h-3 transition-transform ${recipeFiltersOpen ? 'rotate-90' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+          </svg>
+          Recipes ({visibleRecipeChips.length})
+          {!recipeFiltersOpen && (selectedRecipeIds.size > 0 || excludedRecipeIds.size > 0) && (
+            <span className="ml-1 w-2 h-2 rounded-full bg-blue-500"><span className="sr-only">Recipe filters active</span></span>
+          )}
+        </button>
+        {recipeFiltersOpen && (
         <StoreFilterBar
           stores={visibleRecipeChips}
           selectedStoreIds={selectedRecipeIds}
@@ -1319,6 +1346,10 @@ export function GroceryListView({
           kind="recipe"
           groupLabel="Recipe filters"
         />
+        )}
+        </div>
+      )}
+      </div>
       )}
       </div>
 

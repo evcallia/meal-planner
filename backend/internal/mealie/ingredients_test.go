@@ -54,7 +54,7 @@ func TestIngredientLinesNamelessFoodKeepsDisplay(t *testing.T) {
 func qp(f float64) *float64 { return &f }
 
 func parsed(q float64, unit *Unit, food string) RawIngredient {
-	return RawIngredient{Quantity: qp(q), Unit: unit, Food: &Food{Name: food}, Display: "shown", Note: "a note"}
+	return RawIngredient{Quantity: qp(q), Unit: unit, Food: &Food{Name: food}, Note: "a note"}
 }
 
 func TestIngredientLinesParsedQuantities(t *testing.T) {
@@ -111,7 +111,7 @@ func TestIngredientLinesMixedRecipe(t *testing.T) {
 		parsed(1, &Unit{Name: "cup"}, "flour"),
 		{Note: "use Dizzy Cook dressing"},
 	})
-	want := []Line{{Text: "Red Pepper"}, {Text: "Apples", Quantity: 2}, {Text: "Flour"}, {Text: "use Dizzy Cook dressing"}}
+	want := []Line{{Text: "Red Pepper", Header: "SAUCE"}, {Text: "Apples", Quantity: 2}, {Text: "Flour"}, {Text: "use Dizzy Cook dressing"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
@@ -131,6 +131,49 @@ func TestIngredientLinesIgnoresSectionTitle(t *testing.T) {
 	}
 }
 
+func TestIngredientLinesDetailIsDisplayWhenItAddsSomething(t *testing.T) {
+	got := IngredientLines([]RawIngredient{
+		{Display: " 2 cups flour, sifted ", Quantity: qp(2), Unit: &Unit{Name: "cup"}, Food: &Food{Name: "flour"}},
+		{Display: "olive oil", Food: &Food{Name: "olive oil"}},
+		{Note: "1 tsp salt", Display: "1 tsp salt"},
+	})
+	want := []Line{{Text: "Flour", Detail: "2 cups flour, sifted"}, {Text: "Olive Oil"}, {Text: "1 tsp salt"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v want %+v", got, want)
+	}
+}
+
+func TestIngredientLinesHeadersGoOnTheNextLine(t *testing.T) {
+	got := IngredientLines([]RawIngredient{
+		{Note: "CRUMB TOPPING"},
+		{Note: "Flour"},
+		{Note: "Sugar"},
+		{Title: " Sauce ", Note: "SOY MIX"},
+		{Note: "DRESSING", ReferencedRecipe: &RecipeRef{ID: "d1"}},
+		{Display: "1 cup oil", Food: &Food{Name: "oil"}},
+		{Note: "GARNISH"},
+	})
+	want := []Line{
+		{Text: "Flour", Header: "CRUMB TOPPING"},
+		{Text: "Sugar"},
+		{Text: "Oil", Detail: "1 cup oil", Header: "Sauce · SOY MIX"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v want %+v", got, want)
+	}
+}
+
+func TestIngredientLinesNewTitleReplacesAnEmptySection(t *testing.T) {
+	got := IngredientLines([]RawIngredient{
+		{Title: "For the dressing", Note: "see dressing", ReferencedRecipe: &RecipeRef{ID: "d1"}},
+		{Title: "Salad", Note: "Lettuce"},
+	})
+	want := []Line{{Text: "Lettuce", Header: "Salad"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v want %+v", got, want)
+	}
+}
+
 func TestIngredientLinesDropsBlank(t *testing.T) {
 	got := IngredientLines(notes("  "))
 	if got == nil || len(got) != 0 {
@@ -144,7 +187,7 @@ func TestIngredientLinesCarriesFoodLabel(t *testing.T) {
 		{Display: "2 eggs", Quantity: qp(2), Food: &Food{Name: "egg"}},
 		{Note: "Salt"},
 	})
-	want := []Line{{Text: "Onion", Label: "Produce", Quantity: 1}, {Text: "Egg", Quantity: 2}, {Text: "Salt"}}
+	want := []Line{{Text: "Onion", Label: "Produce", Quantity: 1, Detail: "1 onion"}, {Text: "Egg", Quantity: 2, Detail: "2 eggs"}, {Text: "Salt"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}

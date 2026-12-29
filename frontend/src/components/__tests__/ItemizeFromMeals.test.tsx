@@ -106,6 +106,18 @@ describe('ItemizeFromMeals', () => {
     expect(within(dayGroup(2)).getByRole('checkbox', { name: 'Chicken Curry' })).toBeEnabled()
   })
 
+  it('a pickable line not yet itemized shows Not itemized; a plain line shows neither', async () => {
+    renderPicker()
+    await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))
+    const today = within(dayGroup(0))
+    expect(today.getAllByText('Not itemized')).toHaveLength(1)
+    expect(within(today.getByRole('checkbox', { name: 'Tacos' }).closest('li')!).getByText('Not itemized')).toBeInTheDocument()
+    expect(within(today.getByRole('checkbox', { name: 'Leftovers' }).closest('li')!).queryByText(/itemized/i)).toBeNull()
+    const day2 = within(dayGroup(2))
+    expect(day2.getAllByText('Itemized')).toHaveLength(1)
+    expect(day2.getAllByText('Not itemized')).toHaveLength(1)
+  })
+
   it('an itemized line shows the indicator and stays selectable', async () => {
     renderPicker()
     await waitFor(() => expect(screen.getAllByTestId('itemize-day')).toHaveLength(8))

@@ -118,6 +118,24 @@ describe.each([false, true])('DayCard Mealie linking (compact=%s)', (compactView
     expect(screen.queryByRole('button', { name: 'Recipe not in Mealie' })).toBeNull()
   })
 
+  it('hides links and the recipe button when the feature is off, and keeps the link on save', () => {
+    const onNotesChange = vi.fn()
+    const { container } = render(
+      <DayCard
+        day={day(`${linkHtml(recipes[1], URL)} night`)}
+        isToday={false}
+        onNotesChange={onNotesChange}
+        onToggleItemized={vi.fn()}
+        compactView={compactView}
+        mealie={{ suggest: false, showLinks: false, recipes, publicUrl: URL }}
+      />
+    )
+    expect(screen.queryByRole('button', { name: 'Recipe link' })).toBeNull()
+    expect(container.querySelector('.mealie-recipe')).toBeNull()
+    const editor = openEditor('Tacos night')
+    expect(editor.querySelector('a.mealie-recipe')).not.toBeNull()
+  })
+
   it('never renders suggestions when the setting is off', () => {
     render(
       <DayCard

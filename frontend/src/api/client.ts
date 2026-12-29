@@ -987,14 +987,20 @@ export interface MealieSubrecipe {
   lines: string[];
   labels?: string[];
   quantities?: number[];
+  details?: string[];
+  headers?: string[];
   error?: string;
 }
 
 // quantities: a whole-item count per line, 0 when the line carries none.
+// details: a parsed line's full text with measurements, "" when none.
+// headers: the section title or header line shown above a line, "" when none.
 export interface MealieIngredients {
   lines: string[];
   labels?: string[];
   quantities?: number[];
+  details?: string[];
+  headers?: string[];
   subrecipes?: MealieSubrecipe[];
 }
 

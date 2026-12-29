@@ -16,6 +16,8 @@ interface RichTextEditorProps {
   linkRecipe?: (recipe: MealieRecipe) => string;
   // Synced name of a linked recipe, to tell text typed into its link from a retype.
   recipeName?: (id: string) => string | undefined;
+  // Recipe links styled as plain text; they are kept in the HTML.
+  plainRecipeLinks?: boolean;
 }
 
 const BLOCK_TAGS = new Set(['DIV', 'P']);
@@ -50,7 +52,7 @@ function caretLineNodes(editor: HTMLElement): Node[] {
   return nodes;
 }
 
-export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus = false, suggest, linkRecipe, recipeName }: RichTextEditorProps) {
+export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus = false, suggest, linkRecipe, recipeName, plainRecipeLinks = false }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const isComposing = useRef(false);
   const isUserEditing = useRef(false);
@@ -303,9 +305,10 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder, autoFocus
           handleInput();
         }}
         data-placeholder={placeholder}
-        className="min-h-[80px] outline-hidden text-gray-800 dark:text-gray-200
+        className={`min-h-[80px] outline-hidden text-gray-800 dark:text-gray-200
           [&_a]:text-blue-600 dark:[&_a]:text-blue-400 [&_a]:underline [&_a.mealie-recipe]:[-webkit-touch-callout:none]
-          empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 dark:empty:before:text-gray-500 empty:before:italic"
+          ${plainRecipeLinks ? '[&_a.mealie-recipe]:text-inherit dark:[&_a.mealie-recipe]:text-inherit [&_a.mealie-recipe]:no-underline' : ''}
+          empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400 dark:empty:before:text-gray-500 empty:before:italic`}
       />
       {matches.length > 0 && editorRef.current && (
         <RecipeSuggestions recipes={matches} active={active} onPick={pickRecipe} anchor={editorRef.current} />

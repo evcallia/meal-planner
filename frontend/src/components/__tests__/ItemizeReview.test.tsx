@@ -110,6 +110,50 @@ describe('ItemizeReview', () => {
     expect(sentBody().items).toEqual([{ ...tacos('Red onion'), category: 'Produce' }, tacos('2 eggs'), tacos('Salt')])
   })
 
+  it('shows the measured text under a parsed line and sends only the name', async () => {
+    mockIngredients.mockResolvedValue({ lines: ['Flour', 'Salt'], details: ['2 cups flour, sifted', ''] })
+    renderReview([tacosMon])
+    const flour = await screen.findByDisplayValue('Flour')
+    expect(within(flour.closest('li')!).getByText('2 cups flour, sifted')).toBeInTheDocument()
+    expect(within(screen.getByDisplayValue('Salt').closest('li')!).queryByText(/./, { selector: 'p' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
+    await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+    expect(sentBody().items).toEqual([tacos('Flour'), tacos('Salt')])
+  })
+
+  it('shows recipe section headers above their lines, without sending them', async () => {
+    mockIngredients.mockResolvedValue({
+      lines: ['Flour', 'Sugar'], headers: ['CRUMB TOPPING', ''],
+      subrecipes: [{ id: 'd1', name: 'Dressing', lines: ['Oil'], headers: ['Sauce'] }],
+    })
+    renderReview([tacosMon])
+    const flour = await screen.findByDisplayValue('Flour')
+    expect(within(flour.closest('li')!).getByText('CRUMB TOPPING')).toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: 'Dressing' })).getByText('Sauce')).toBeInTheDocument()
+    expect(screen.getAllByText(/CRUMB TOPPING|Sauce/)).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
+    await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+    expect(sentBody().items.map(i => i.name)).toEqual(['Flour', 'Sugar', 'Oil'])
+  })
+
+  it('Unselect all clears one recipe only, then Select all ticks it again', async () => {
+    mockIngredients.mockResolvedValue({
+      lines: ['Flour', 'Sugar'],
+      subrecipes: [{ id: 'd1', name: 'Dressing', lines: ['Oil'] }],
+    })
+    renderReview([tacosMon])
+    await screen.findByDisplayValue('Flour')
+    fireEvent.click(screen.getByRole('button', { name: 'Unselect all in Tacos' }))
+    expect(screen.getByRole('button', { name: 'Add 1 item' })).toBeEnabled()
+    fireEvent.click(within(screen.getByDisplayValue('Sugar').closest('li')!).getByRole('checkbox', { name: 'Include' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
+    await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+    expect(sentBody().items.map(i => i.name)).toEqual(['Sugar', 'Oil'])
+    fireEvent.click(screen.getByRole('button', { name: 'Unselect all in Tacos' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select all in Tacos' }))
+    expect(screen.getByRole('button', { name: 'Add 3 items' })).toBeInTheDocument()
+  })
+
   describe('counts from parsed lines', () => {
     it('shows an editable quantity only on lines Mealie gave a count', async () => {
       mockIngredients.mockResolvedValue({ lines: ['Apples', 'Flour', '2 lbs beef'], quantities: [2, 0, 0] })

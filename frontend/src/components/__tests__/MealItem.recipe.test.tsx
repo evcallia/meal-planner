@@ -16,6 +16,13 @@ describe('MealItem recipe link', () => {
 
   beforeEach(() => { vi.clearAllMocks() })
 
+  it('shows a linked line as plain text with no indicator when recipes are hidden', () => {
+    const { container } = render(<MealItem {...props} html={`${linkHtml(tacos, 'https://mealie.example')} night`} showRecipes={false} />)
+    expect(screen.queryByRole('button', { name: 'Recipe link' })).toBeNull()
+    expect(container.querySelector('.mealie-recipe')).toBeNull()
+    expect(container.textContent).toContain('Tacos night')
+  })
+
   it('shows no indicator on a plain line', () => {
     render(<MealItem {...props} html="Tacos" />)
     expect(screen.queryByRole('button', { name: 'Recipe link' })).toBeNull()

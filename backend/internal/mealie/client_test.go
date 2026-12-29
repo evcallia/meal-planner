@@ -554,7 +554,7 @@ func TestRecipeIngredientsParsesRecipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Line{{Text: "Red Pepper", Label: "Produce", Quantity: 1}, {Text: "Salt"}, {Text: "Tomatoes", Quantity: 2}, {Text: "Flour"}}
+	want := []Line{{Text: "Red Pepper", Label: "Produce", Quantity: 1, Detail: "1 red pepper diced"}, {Text: "Salt"}, {Text: "Tomatoes", Quantity: 2}, {Text: "Flour"}}
 	if !reflect.DeepEqual(got.Lines, want) || len(got.Subrecipes) != 0 {
 		t.Fatalf("got %+v", got)
 	}
