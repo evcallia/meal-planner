@@ -723,6 +723,7 @@ function AppContent() {
   const mealie = useMealie(!!user, settings.mealieRecipes === true);
   const mealieLinking = useMemo<MealieLinking>(() => ({
     suggest: canSuggestRecipes(settings.mealieRecipes, mealie.available),
+    showLinks: settings.mealieRecipes === true,
     recipes: mealie.recipes,
     publicUrl: mealie.publicUrl,
   }), [settings.mealieRecipes, mealie.available, mealie.recipes, mealie.publicUrl]);

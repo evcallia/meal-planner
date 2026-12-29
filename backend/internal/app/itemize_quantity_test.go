@@ -18,16 +18,16 @@ func qtyLine(name string, quantity int, recipeID, recipeName string) map[string]
 func TestIngredientsReturnQuantities(t *testing.T) {
 	ta := newTestApp(t)
 	f := &fakeMealie{
-		ingredients: []mealie.Line{{Text: "Apples", Quantity: 2}, {Text: "Flour"}},
+		ingredients: []mealie.Line{{Text: "Apples", Quantity: 2, Detail: "2 apples, cored", Header: "CRUST"}, {Text: "Flour"}},
 		subrecipes: []mealie.Subrecipe{
-			{ID: "d1", Name: "Dressing", Path: []string{}, Lines: []mealie.Line{{Text: "Garlic", Quantity: 3}}},
+			{ID: "d1", Name: "Dressing", Path: []string{}, Lines: []mealie.Line{{Text: "Garlic", Quantity: 3, Header: "Sauce"}}},
 		},
 	}
 	enableMealie(t, ta, f)
 	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "pie", Name: "Pie"})
 	resp := ta.GET("/api/mealie/recipes/r1/ingredients")
-	want := `{"labels":["",""],"lines":["Apples","Flour"],"quantities":[2,0],"subrecipes":[` +
-		`{"error":"","hint":"","id":"d1","labels":[""],"lines":["Garlic"],"name":"Dressing","path":[],"quantities":[3]}]}` + "\n"
+	want := `{"details":["2 apples, cored",""],"headers":["CRUST",""],"labels":["",""],"lines":["Apples","Flour"],"quantities":[2,0],"subrecipes":[` +
+		`{"details":[""],"error":"","headers":["Sauce"],"hint":"","id":"d1","labels":[""],"lines":["Garlic"],"name":"Dressing","path":[],"quantities":[3]}]}` + "\n"
 	if resp.Status != 200 || string(resp.Body) != want {
 		t.Errorf("status = %d body = %s", resp.Status, resp.Body)
 	}

@@ -300,6 +300,12 @@ export function StoreFilterBar({ stores, selectedStoreIds, excludedStoreIds, onT
     }
   };
 
+  // In flow so a parent scroll box grows to fit it; scroll it into view on open.
+  const popoverRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (editingStoreId) popoverRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [editingStoreId]);
+
   const handleSaveRename = () => {
     if (editingStoreId && editName.trim()) {
       onRename(editingStoreId, editName.trim());
@@ -361,8 +367,8 @@ export function StoreFilterBar({ stores, selectedStoreIds, excludedStoreIds, onT
                 transition: dragIndex !== null ? 'transform 200ms ease-out, opacity 200ms' : undefined,
               }}
               className={`
-                px-3 py-1 rounded-full text-sm font-medium transition-colors select-none touch-none
-                ${kind === 'recipe' ? 'inline-flex items-center gap-1' : ''}
+                px-3 py-1 rounded-full text-sm font-medium transition-colors select-none
+                ${kind === 'recipe' ? 'inline-flex items-center gap-1 touch-pan-y' : 'touch-none'}
                 ${chipStateClasses(kind, isSelected, isExcluded)}
               `}
             >
@@ -395,8 +401,8 @@ export function StoreFilterBar({ stores, selectedStoreIds, excludedStoreIds, onT
               onPointerMove={handlePointerMove}
               onPointerLeave={handlePointerLeave}
               className={`
-                px-3 py-1 rounded-full text-sm font-medium transition-colors select-none touch-none
-                ${kind === 'recipe' ? 'inline-flex items-center gap-1' : ''}
+                px-3 py-1 rounded-full text-sm font-medium transition-colors select-none
+                ${kind === 'recipe' ? 'inline-flex items-center gap-1 touch-pan-y' : 'touch-none'}
                 ${chipStateClasses(kind, noneIsSelected, noneIsExcluded)}
               `}
             >
@@ -417,7 +423,7 @@ export function StoreFilterBar({ stores, selectedStoreIds, excludedStoreIds, onT
       </div>
 
       {editingStoreId && (
-        <div className="absolute top-full left-0 right-0 mt-1 z-50">
+        <div ref={popoverRef} className="mt-1">
           <div className="glass-menu rounded-lg p-3 mx-2">
             {editable && editingStoreId !== NONE_STORE_ID && (
               <input

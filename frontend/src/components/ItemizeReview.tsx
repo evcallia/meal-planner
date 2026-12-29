@@ -22,6 +22,10 @@ interface ReviewLine {
   label: string;
   // Set only for a line Mealie gave a count; digits only, at most MAX_QUANTITY.
   qty?: string;
+  // Mealie's text with measurements, shown under the line.
+  detail?: string;
+  // A section header from the recipe, shown above the line.
+  header?: string;
 }
 
 // The recipe's own lines (sub false) or a referenced recipe's; lines are attributed to recipeId.
@@ -61,10 +65,17 @@ export function formatMealDate(date: string): string {
 const MAX_QUANTITY = 999;
 const MAX_ITEMS = 500;
 
-const toLines = (lines: string[], labels?: string[], quantities?: number[]): ReviewLine[] =>
+type LineSource = Pick<MealieSubrecipe, 'lines' | 'labels' | 'quantities' | 'details' | 'headers'>;
+
+const toLines = ({ lines, labels, quantities, details, headers }: LineSource): ReviewLine[] =>
   lines.map((text, i) => {
     const q = quantities?.[i] ?? 0;
-    return { text, ticked: true, label: labels?.[i]?.trim() ?? '', ...(q > 0 ? { qty: String(q) } : {}) };
+    const detail = details?.[i]?.trim();
+    const header = headers?.[i]?.trim();
+    return {
+      text, ticked: true, label: labels?.[i]?.trim() ?? '',
+      ...(q > 0 ? { qty: String(q) } : {}), ...(detail ? { detail } : {}), ...(header ? { header } : {}),
+    };
   });
 
 // Keeps digits only and clamps to MAX_QUANTITY, so the box shows what is sent.
@@ -98,7 +109,7 @@ function subGroups(subs: MealieSubrecipe[], path: string[], ancestors: string[])
       ...(r.hint ? { hint: r.hint } : {}),
       path: [...path, ...(r.path ?? [])], ancestors: [...ancestors, ...stack],
       ...(r.error ? { error: r.error } : {}),
-      lines: r.error ? [] : toLines(r.lines, r.labels, r.quantities),
+      lines: r.error ? [] : toLines(r),
     });
     stack.push(r.id);
   }
@@ -117,10 +128,10 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   const load = useCallback((sel: ItemizeSelection) => {
     setStates(prev => ({ ...prev, [sel.key]: { status: 'loading' } }));
     getMealieIngredients(sel.recipeId)
-      .then(({ lines, labels, quantities, subrecipes }) => {
+      .then(res => {
         const groups: LineGroup[] = [
-          { gid: nextGid++, recipeId: sel.recipeId, name: sel.name, sub: false, path: [], ancestors: [], lines: toLines(lines, labels, quantities) },
-          ...subGroups(subrecipes ?? [], [], [sel.recipeId]),
+          { gid: nextGid++, recipeId: sel.recipeId, name: sel.name, sub: false, path: [], ancestors: [], lines: toLines(res) },
+          ...subGroups(res.subrecipes ?? [], [], [sel.recipeId]),
         ];
         setStates(prev => ({ ...prev, [sel.key]: { status: 'loaded', groups } }));
       })
@@ -152,9 +163,9 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   const retrySub = (key: string, g: LineGroup) => {
     patchGroup(key, g.gid, cur => [{ ...cur, error: undefined, loading: true }]);
     getMealieIngredients(g.recipeId, { ref: true })
-      .then(({ lines, labels, quantities, subrecipes }) => patchGroup(key, g.gid, cur => [
-        { ...cur, loading: false, lines: toLines(lines, labels, quantities) },
-        ...subGroups(subrecipes ?? [], [...cur.path, cur.name], [...cur.ancestors, cur.recipeId]),
+      .then(res => patchGroup(key, g.gid, cur => [
+        { ...cur, loading: false, lines: toLines(res) },
+        ...subGroups(res.subrecipes ?? [], [...cur.path, cur.name], [...cur.ancestors, cur.recipeId]),
       ]))
       .catch((err: unknown) => {
         const error = err instanceof ApiError && err.status === 404 ? 'not_found' : 'failed';
@@ -274,35 +285,57 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
                   {g.sub && !g.error && !g.loading && g.lines.length === 0 && !hasNested && (
                     <p className="py-1 text-sm text-gray-500 dark:text-gray-400">No ingredients.</p>
                   )}
+                  {g.lines.length > 0 && (() => {
+                    const anyTicked = g.lines.some(isSent);
+                    return (
+                      <div className="flex justify-end">
+                        <button
+                          onClick={() => patchGroup(sel.key, g.gid, cur => [{ ...cur, lines: cur.lines.map(l => ({ ...l, ticked: !anyTicked })) }])}
+                          aria-label={`${anyTicked ? 'Unselect' : 'Select'} all in ${g.name}`}
+                          className="text-xs text-blue-500 hover:text-blue-700 dark:text-blue-400"
+                        >
+                          {anyTicked ? 'Unselect all' : 'Select all'}
+                        </button>
+                      </div>
+                    );
+                  })()}
                   {g.lines.length > 0 && (
-                    <ul className="mt-2 space-y-1">
+                    <ul className="mt-1 space-y-1">
                       {g.lines.map((line, i) => (
-                        <li key={i} className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            aria-label="Include"
-                            checked={isSent(line)}
-                            onChange={e => updateLine(sel.key, g.gid, i, { ticked: e.target.checked })}
-                            className="w-4 h-4"
-                          />
-                          {line.qty !== undefined && (
+                        <li key={i}>
+                          {line.header && (
+                            <p className={`${i > 0 ? 'mt-3' : ''} mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700`}>{line.header}</p>
+                          )}
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              aria-label="Include"
+                              checked={isSent(line)}
+                              onChange={e => updateLine(sel.key, g.gid, i, { ticked: e.target.checked })}
+                              className="w-4 h-4"
+                            />
+                            {line.qty !== undefined && (
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                aria-label="Quantity"
+                                aria-invalid={isSent(line) && badQuantity(line)}
+                                value={line.qty}
+                                onChange={e => updateLine(sel.key, g.gid, i, { qty: cleanQuantity(e.target.value) })}
+                                className={`w-10 px-1 py-1 text-sm text-center rounded border ${isSent(line) && badQuantity(line) ? 'border-red-500 dark:border-red-400' : 'border-gray-200 dark:border-gray-700'} bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
+                              />
+                            )}
                             <input
                               type="text"
-                              inputMode="numeric"
-                              aria-label="Quantity"
-                              aria-invalid={isSent(line) && badQuantity(line)}
-                              value={line.qty}
-                              onChange={e => updateLine(sel.key, g.gid, i, { qty: cleanQuantity(e.target.value) })}
-                              className={`w-10 px-1 py-1 text-sm text-center rounded border ${isSent(line) && badQuantity(line) ? 'border-red-500 dark:border-red-400' : 'border-gray-200 dark:border-gray-700'} bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
+                              aria-label="Ingredient"
+                              value={line.text}
+                              onChange={e => updateLine(sel.key, g.gid, i, { text: e.target.value })}
+                              className={`flex-1 min-w-0 px-2 py-1 text-sm rounded border border-transparent focus:border-gray-300 dark:focus:border-gray-600 bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
                             />
+                          </div>
+                          {line.detail && (
+                            <p className="ml-6 px-2 text-xs text-gray-500 dark:text-gray-400">{line.detail}</p>
                           )}
-                          <input
-                            type="text"
-                            aria-label="Ingredient"
-                            value={line.text}
-                            onChange={e => updateLine(sel.key, g.gid, i, { text: e.target.value })}
-                            className={`flex-1 min-w-0 px-2 py-1 text-sm rounded border border-transparent focus:border-gray-300 dark:focus:border-gray-600 bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
-                          />
                         </li>
                       ))}
                     </ul>

@@ -23,6 +23,8 @@ interface MealItemProps {
   onUnlinkRecipe?: (id: string) => void;
   // Recipes no longer in Mealie: shown as plain text, with only Unlink.
   missingRecipeIds?: string[];
+  // False: recipe links show as plain text, with no recipe button.
+  showRecipes?: boolean;
 }
 
 const SWIPE_THRESHOLD = 50;
@@ -66,15 +68,18 @@ export function MealItem({
   recipeUrls,
   onUnlinkRecipe,
   missingRecipeIds,
+  showRecipes = true,
 }: MealItemProps) {
   const decodedHtml = decodeHtmlEntities(html);
-  const recipes = useMemo(() => lineRecipes(html), [html]);
+  const lineLinks = useMemo(() => lineRecipes(html), [html]);
+  const recipes = showRecipes ? lineLinks : [];
   const missingKey = recipes.filter(r => missingRecipeIds?.includes(r.id)).map(r => r.id).join(' ');
+  const plainKey = showRecipes ? missingKey : lineLinks.map(r => r.id).join(' ');
   const { html: linkedHtml, hrefs } = useMemo(() => {
-    const missing = missingKey ? missingKey.split(' ') : [];
-    const shown = missing.reduce((h, id) => unlinkLine(h, id), decodedHtml);
+    const plain = plainKey ? plainKey.split(' ') : [];
+    const shown = plain.reduce((h, id) => unlinkLine(h, id), decodedHtml);
     return displayHtml(sanitizeHtml(autoLinkUrls(shown)));
-  }, [decodedHtml, missingKey]);
+  }, [decodedHtml, plainKey]);
   const entries = recipes.map(r => {
     const missing = missingKey.split(' ').includes(r.id);
     return { ...r, missing, href: missing ? null : recipeUrls?.[r.id] || hrefs.get(r.id) || null };

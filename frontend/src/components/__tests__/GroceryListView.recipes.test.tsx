@@ -94,6 +94,11 @@ const recipeSections = [
   },
 ];
 
+// The setup's localStorage is a mock: answer only the recipe-filter key.
+function recipeFiltersOpen(value: string | null) {
+  vi.mocked(localStorage.getItem).mockImplementation(k => (k === 'meal-planner-recipe-filters-open' ? value : null));
+}
+
 describe('GroceryListView - group by recipe', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -131,6 +136,7 @@ describe('GroceryListView - recipe filter chips', () => {
     mockSections = recipeSections;
     mockLoading = false;
     mockStores = [];
+    recipeFiltersOpen('true');
   });
 
   it('selecting a recipe shows items matching ANY of their recipes', () => {
@@ -345,6 +351,41 @@ describe('GroceryListView - store vs. recipe chip bars', () => {
     vi.clearAllMocks();
     mockLoading = false;
     mockStores = [{ id: 'st1', name: 'Costco', position: 0 }];
+    recipeFiltersOpen('true');
+  });
+
+  it('recipe chips start collapsed under a Recipes toggle that remembers being opened', () => {
+    recipeFiltersOpen(null);
+    mockSections = storeAndRecipeSections;
+    const { unmount } = render(<GroceryListView groupBy="category" />);
+    expect(screen.getByRole('group', { name: 'Store filters' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Recipe filters' })).not.toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: /Recipes \(1\)/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('group', { name: 'Recipe filters' })).toBeInTheDocument();
+    expect(localStorage.setItem).toHaveBeenCalledWith('meal-planner-recipe-filters-open', 'true');
+    unmount();
+    recipeFiltersOpen('true');
+    render(<GroceryListView groupBy="category" />);
+    expect(screen.getByRole('group', { name: 'Recipe filters' })).toBeInTheDocument();
+  });
+
+  it('a collapsed Recipes toggle marks active recipe filters', () => {
+    recipeFiltersOpen(null);
+    mockSections = storeAndRecipeSections;
+    render(<GroceryListView groupBy="category" selectedRecipes={['r1']} />);
+    expect(screen.getByText('Recipe filters active')).toBeInTheDocument();
+  });
+
+  it('both chip bars sit in one height-capped scroll box', () => {
+    mockSections = storeAndRecipeSections;
+    render(<GroceryListView groupBy="category" />);
+    const box = screen.getByTestId('filter-chips');
+    expect(box.className).toMatch(/overflow-y-auto/);
+    expect(box.className).toMatch(/max-h-/);
+    expect(box).toContainElement(screen.getByRole('group', { name: 'Store filters' }));
+    expect(box).toContainElement(screen.getByRole('group', { name: 'Recipe filters' }));
   });
 
   it('does not render the recipe bar when there are no recipe chips (store bar still renders)', () => {

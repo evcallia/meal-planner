@@ -37,9 +37,10 @@ interface DayCardProps {
 }
 
 // suggest: offer recipes while typing (setting on and Mealie available).
-// Links and Unlink are shown regardless.
+// showLinks false (setting off): links show as plain text and stay stored.
 export interface MealieLinking {
   suggest: boolean;
+  showLinks?: boolean;
   recipes: MealieRecipe[];
   publicUrl: string;
 }
@@ -177,6 +178,7 @@ export function DayCard({
   const lines = splitHtmlLines(notes);
 
   const suggestOn = mealie?.suggest === true;
+  const showLinks = mealie?.showLinks !== false;
   const mealieRecipes = mealie?.recipes;
   const suggestRecipes = useMemo(
     () => (suggestOn && mealieRecipes ? (text: string) => matchRecipes(text, mealieRecipes) : undefined),
@@ -586,6 +588,7 @@ export function DayCard({
                   suggest={suggestRecipes}
                   linkRecipe={linkRecipe}
                   recipeName={recipeName}
+                  plainRecipeLinks={!showLinks}
                 />
               </div>
             ) : collapseHeight !== null ? (
@@ -656,6 +659,7 @@ export function DayCard({
                                 recipeUrls={recipeUrlsFor(line)}
                                 onUnlinkRecipe={id => unlinkMealRecipe(i, id)}
                                 missingRecipeIds={missingRecipeIdsFor(line)}
+                                showRecipes={showLinks}
                               />
                             </div>
                           </div>
@@ -818,6 +822,7 @@ export function DayCard({
                 suggest={suggestRecipes}
                 linkRecipe={linkRecipe}
                 recipeName={recipeName}
+                plainRecipeLinks={!showLinks}
               />
               {saveStatus !== 'idle' && (
                 <div className="text-xs text-gray-400 dark:text-gray-500 mt-2">
@@ -868,6 +873,7 @@ export function DayCard({
                           recipeUrls={recipeUrlsFor(line)}
                           onUnlinkRecipe={id => unlinkMealRecipe(i, id)}
                           missingRecipeIds={missingRecipeIdsFor(line)}
+                          showRecipes={showLinks}
                         />
                         {showInsertAfter && <div className="h-0.5 bg-blue-500 rounded-sm" />}
                       </div>

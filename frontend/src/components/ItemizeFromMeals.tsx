@@ -179,8 +179,11 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
                       {lines.map((line, i) => {
                         const text = lineText(line);
                         const linked = lineRecipes(line);
-                        const badge = itemized.has(i) && (
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">Itemized</span>
+                        // Not itemized is shown only where a recipe can be picked.
+                        const badge = (id: string | null) => itemized.has(i) ? (
+                          <span className="shrink-0 text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">Itemized</span>
+                        ) : id && (
+                          <span className="shrink-0 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">Not itemized</span>
                         );
                         const checkbox = (key: string, id: string | null, name: string, label: string) => (
                           <label className={`flex-1 min-w-0 flex items-center gap-2 text-sm ${id ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400 dark:text-gray-500'}`}>
@@ -205,7 +208,7 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
                                   return (
                                     <li key={r.id} className="flex items-center gap-2">
                                       {checkbox(mealKey(day.date, i, r.id), id, name, name)}
-                                      {badge}
+                                      {badge(id)}
                                     </li>
                                   );
                                 })}
@@ -218,7 +221,7 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
                         return (
                           <li key={i} className="flex items-center gap-2">
                             {checkbox(mealKey(day.date, i), id, (id && recipeById.get(id)?.name) || text, text)}
-                            {badge}
+                            {badge(id)}
                           </li>
                         );
                       })}
