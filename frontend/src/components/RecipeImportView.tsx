@@ -8,6 +8,7 @@ import {
   type RecipeImportState,
 } from '../api/client';
 import { resizeToJpeg, thumbnailDataUrl } from '../lib/resizeImage';
+import { appRecipeUrl, recipeSlugFromUrl } from '../utils/mealieLink';
 
 const MAX_PAGES = 8;
 const POLL_MS = 3000;
@@ -35,7 +36,8 @@ function readSavedBook(): string {
   }
 }
 
-export function RecipeImportView() {
+// recipeApp adds an Open in <name> link beside each Open in Mealie.
+export function RecipeImportView({ recipeApp }: { recipeApp?: { name: string; link: string } } = {}) {
   const [pages, setPages] = useState<Page[]>([]);
   const [book, setBook] = useState(readSavedBook);
   const [submitting, setSubmitting] = useState(false);
@@ -288,17 +290,27 @@ export function RecipeImportView() {
                 )}
                 {job.state === 'done' && (
                   <div className="shrink-0 flex flex-col items-end gap-1">
-                    {job.recipe_urls.map(url => (
-                      <a
-                        key={url}
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sm text-blue-600 dark:text-blue-400 underline"
-                      >
-                        Open in Mealie
-                      </a>
-                    ))}
+                    {job.recipe_urls.map(url => {
+                      const appUrl = recipeApp ? appRecipeUrl(recipeApp.link, recipeSlugFromUrl(url), url) : '';
+                      return (
+                        <div key={url} className="flex flex-col items-end gap-1">
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-sm text-blue-600 dark:text-blue-400 underline"
+                          >
+                            Open in Mealie
+                          </a>
+                          {appUrl && (
+                            // No target: a new tab for an app scheme is left blank in a standalone PWA.
+                            <a href={appUrl} className="text-sm text-blue-600 dark:text-blue-400 underline">
+                              Open in {recipeApp!.name}
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </li>

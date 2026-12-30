@@ -41,6 +41,13 @@ type App struct {
 	// Mealie is nil when Mealie is not configured; its routes other than
 	// /status are then left unregistered (404).
 	Mealie MealieReader
+	// MealieLabels is nil when Mealie is not configured; grocery section
+	// changes are copied to Mealie food labels through it.
+	MealieLabels FoodLabeler
+	// FoodLabelRetryDelay is the wait before retrying a label write; tests shorten it.
+	FoodLabelRetryDelay time.Duration
+	foodLabelMu         sync.Mutex
+	foodLabelWG         sync.WaitGroup
 	// Now is the clock for the sync throttle; tests replace it.
 	Now func() time.Time
 

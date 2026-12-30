@@ -726,7 +726,10 @@ function AppContent() {
     showLinks: settings.mealieRecipes === true,
     recipes: mealie.recipes,
     publicUrl: mealie.publicUrl,
-  }), [settings.mealieRecipes, mealie.available, mealie.recipes, mealie.publicUrl]);
+    app: settings.recipeAppName?.trim() && settings.recipeAppLink?.trim()
+      ? { name: settings.recipeAppName.trim(), link: settings.recipeAppLink }
+      : undefined,
+  }), [settings.mealieRecipes, settings.recipeAppName, settings.recipeAppLink, mealie.available, mealie.recipes, mealie.publicUrl]);
   const groceryMealie = useMemo<GroceryMealie>(() => ({
     enabled: canSuggestRecipes(settings.mealieRecipes, mealie.available),
     recipes: mealie.recipes,
@@ -1760,7 +1763,7 @@ function AppContent() {
         <UndoProvider id="recipe-import">
           <PageHeader title="Import recipe" user={user} onShowSettings={() => setShowSettings(true)} status={status} pendingCount={pendingCount} updateAvailable={updateAvailable} unseenActivity={showActivity ? 0 : activity.unseenCount + (recipeKeeperErrorActive ? 1 : 0)} onShowActivity={() => { activity.load(); setShowActivity(true); }} />
           <main className="flex-1 max-w-lg mx-auto w-full px-4 pb-28">
-            <RecipeImportView />
+            <RecipeImportView recipeApp={settings.mealieRecipes === true ? mealieLinking.app : undefined} />
           </main>
         </UndoProvider>
       )}

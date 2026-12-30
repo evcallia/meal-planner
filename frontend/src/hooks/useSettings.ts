@@ -15,6 +15,9 @@ export interface Settings {
   featureImport: boolean;
   // Link meals to Mealie recipes. Only offered when the server has Mealie configured.
   mealieRecipes: boolean;
+  // Extra "Open in <name>" recipe link; see appRecipeUrl for the link template.
+  recipeAppName: string;
+  recipeAppLink: string;
   showItemizedColumn: boolean;
   showMealIdeas: boolean;
   compactView: boolean;
@@ -102,6 +105,8 @@ export const DEFAULT_SETTINGS: Settings = {
   featureTravel: true,
   featureImport: false,
   mealieRecipes: true,
+  recipeAppName: '',
+  recipeAppLink: '',
   showItemizedColumn: true,
   showMealIdeas: true,
   compactView: false,

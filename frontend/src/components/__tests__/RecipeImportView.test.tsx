@@ -262,4 +262,20 @@ describe('RecipeImportView status list', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('That import is no longer failed.')).toBeInTheDocument();
   });
+
+  it('adds the recipe app link beside Open in Mealie when set', async () => {
+    mockList.mockResolvedValue([job({ state: 'done', recipe_urls: ['https://m.example/g/home/r/falafel-bowl'] })]);
+    render(<RecipeImportView recipeApp={{ name: 'Meshi', link: 'meshi://recipe/{slug}' }} />);
+    const app = await screen.findByRole('link', { name: 'Open in Meshi' });
+    expect(app).toHaveAttribute('href', 'meshi://recipe/falafel-bowl');
+    expect(app).not.toHaveAttribute('target');
+    expect(screen.getByRole('link', { name: 'Open in Mealie' })).toHaveAttribute('href', 'https://m.example/g/home/r/falafel-bowl');
+  });
+
+  it('shows only Open in Mealie without a recipe app', async () => {
+    mockList.mockResolvedValue([job({ state: 'done', recipe_urls: ['https://m.example/g/home/r/falafel-bowl'] })]);
+    render(<RecipeImportView />);
+    await screen.findByRole('link', { name: 'Open in Mealie' });
+    expect(screen.queryByRole('link', { name: /Meshi/ })).toBeNull();
+  });
 });

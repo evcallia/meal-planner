@@ -120,6 +120,24 @@ describe('SettingsModal - Mealie recipes toggle', () => {
     return { onUpdate, onSyncMealie };
   }
 
+  it('saves the recipe app name and link on blur', () => {
+    const { onUpdate } = renderMealie(true);
+    const name = screen.getByRole('textbox', { name: 'Recipe app name' });
+    fireEvent.change(name, { target: { value: ' Meshi ' } });
+    expect(onUpdate).not.toHaveBeenCalled();
+    fireEvent.blur(name);
+    expect(onUpdate).toHaveBeenCalledWith({ recipeAppName: 'Meshi' });
+    const link = screen.getByRole('textbox', { name: 'Recipe app link' });
+    fireEvent.change(link, { target: { value: 'meshi://recipe/{slug}' } });
+    fireEvent.blur(link);
+    expect(onUpdate).toHaveBeenCalledWith({ recipeAppLink: 'meshi://recipe/{slug}' });
+  });
+
+  it('hides the recipe app fields when Mealie recipes are off', () => {
+    renderMealie(true, undefined, false);
+    expect(screen.queryByRole('textbox', { name: 'Recipe app name' })).toBeNull();
+  });
+
   it('defaults mealieRecipes to on', () => {
     expect(DEFAULT_SETTINGS.mealieRecipes).toBe(true);
   });

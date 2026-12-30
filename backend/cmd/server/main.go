@@ -208,6 +208,7 @@ func main() {
 	if settings.MealieConfigured() {
 		mealieClient = mealie.New(settings.MealieURL, settings.MealieToken, nil)
 		application.Mealie = mealieClient
+		application.MealieLabels = mealieClient
 		application.MealiePublicURL = settings.MealiePublicURL
 	}
 

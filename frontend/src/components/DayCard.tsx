@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { DayData } from '../types';
 import type { MealieRecipe } from '../api/client';
-import { linkHtml, lineRecipeIds, recipeMissing, recipeUrl, unlinkLine } from '../utils/mealieLink';
+import { appRecipeUrl, linkHtml, lineRecipeIds, recipeMissing, recipeUrl, unlinkLine } from '../utils/mealieLink';
 import { matchRecipes } from './RecipeSuggestions';
 import { MealItem } from './MealItem';
 import { decodeHtmlEntities } from '../utils/html';
@@ -43,6 +43,8 @@ export interface MealieLinking {
   showLinks?: boolean;
   recipes: MealieRecipe[];
   publicUrl: string;
+  // Another app that opens recipes: link template as in appRecipeUrl.
+  app?: { name: string; link: string };
 }
 
 function formatTime(isoString: string): string {
@@ -194,6 +196,16 @@ export function DayCard({
     for (const id of lineRecipeIds(line)) {
       const r = mealieRecipes?.find(x => x.id === id);
       urls[id] = (r && recipeUrl(r, mealiePublicUrl)) || undefined;
+    }
+    return urls;
+  };
+  const recipeApp = mealie?.app;
+  const appUrlsFor = (line: string): Record<string, string | undefined> | undefined => {
+    if (!recipeApp) return undefined;
+    const urls: Record<string, string | undefined> = {};
+    for (const id of lineRecipeIds(line)) {
+      const r = mealieRecipes?.find(x => x.id === id);
+      urls[id] = (r && appRecipeUrl(recipeApp.link, r.slug, recipeUrl(r, mealiePublicUrl))) || undefined;
     }
     return urls;
   };
@@ -657,6 +669,8 @@ export function DayCard({
                                 compact={true}
                                 dragHandleMouseDown={getMealHandleMouseDown(i)}
                                 recipeUrls={recipeUrlsFor(line)}
+                                appName={recipeApp?.name}
+                                appUrls={appUrlsFor(line)}
                                 onUnlinkRecipe={id => unlinkMealRecipe(i, id)}
                                 missingRecipeIds={missingRecipeIdsFor(line)}
                                 showRecipes={showLinks}
@@ -871,6 +885,8 @@ export function DayCard({
                           showItemizedColumn={showItemizedColumn}
                           dragHandleMouseDown={getMealHandleMouseDown(i)}
                           recipeUrls={recipeUrlsFor(line)}
+                          appName={recipeApp?.name}
+                          appUrls={appUrlsFor(line)}
                           onUnlinkRecipe={id => unlinkMealRecipe(i, id)}
                           missingRecipeIds={missingRecipeIdsFor(line)}
                           showRecipes={showLinks}

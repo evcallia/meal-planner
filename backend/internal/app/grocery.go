@@ -161,7 +161,7 @@ func (a *App) handleDeleteItemDefault(w http.ResponseWriter, r *http.Request, _ 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *App) handleUpsertItemDefault(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
+func (a *App) handleUpsertItemDefault(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
 	var payload struct {
 		StoreID     *string `json:"store_id"`
 		SectionName *string `json:"section_name"`
@@ -207,6 +207,9 @@ func (a *App) handleUpsertItemDefault(w http.ResponseWriter, r *http.Request, _ 
 	}).Error; err != nil {
 		httpx.WriteError(w, err)
 		return
+	}
+	if present["section_name"] && def.SectionName != nil {
+		a.syncFoodLabel(user, itemName, *def.SectionName)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -830,7 +833,7 @@ func (a *App) handleAddGroceryItem(w http.ResponseWriter, r *http.Request, _ *se
 	httpx.WriteJSON(w, 200, a.groceryItemJSON(&item))
 }
 
-func (a *App) handleMoveGroceryItem(w http.ResponseWriter, r *http.Request, _ *session.UserInfo) {
+func (a *App) handleMoveGroceryItem(w http.ResponseWriter, r *http.Request, user *session.UserInfo) {
 	itemID, err := httpx.ParseUUID(r.PathValue("itemId"))
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -888,6 +891,7 @@ func (a *App) handleMoveGroceryItem(w http.ResponseWriter, r *http.Request, _ *s
 			httpx.WriteError(w, err)
 			return
 		}
+		a.syncFoodLabel(user, item.Name, target.Name)
 	}
 	a.DB.Where("id = ?", itemID).First(&item)
 	a.broadcast("grocery.updated", J{

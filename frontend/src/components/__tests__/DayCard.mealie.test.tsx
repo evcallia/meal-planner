@@ -60,7 +60,7 @@ describe.each([false, true])('DayCard Mealie linking (compact=%s)', (compactView
       />
     )
     fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Unlink / }))
     expect(onNotesChange).toHaveBeenCalledWith('Pizza<div>Tacos night</div>')
     expect(screen.queryByRole('button', { name: 'Recipe link' })).toBeNull()
     expect(document.querySelector('[contenteditable]')).toBeNull()
@@ -80,7 +80,7 @@ describe.each([false, true])('DayCard Mealie linking (compact=%s)', (compactView
       />
     )
     fireEvent.click(screen.getByRole('button', { name: 'Recipe link' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Unlink / }))
     expect(onNotesChange).toHaveBeenCalledWith('x &lt;i&gt; y<div>A &lt;b&gt;</div>')
   })
 
@@ -99,7 +99,7 @@ describe.each([false, true])('DayCard Mealie linking (compact=%s)', (compactView
     )
     expect(screen.getAllByRole('button', { name: 'Recipe link' })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Recipe not in Mealie' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Unlink / }))
     expect(onNotesChange).toHaveBeenCalledWith(`${linkHtml(recipes[1], URL)}<div>Gone</div>`)
   })
 
