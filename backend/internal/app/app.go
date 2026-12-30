@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -36,7 +37,10 @@ type App struct {
 	RecipeKeeper *recipekeeper.Service
 	// RecipeImports is nil when photo import is disabled; its routes other
 	// than /status are then left unregistered (404).
-	RecipeImports   *recipeimport.Store
+	RecipeImports *recipeimport.Store
+	// ImportCatalog fetches Mealie's food, unit and label names for the import
+	// prompt; nil or failing means the prompt goes without them.
+	ImportCatalog   func(context.Context) (recipeimport.Catalog, error)
 	MealiePublicURL string
 	// Mealie is nil when Mealie is not configured; its routes other than
 	// /status are then left unregistered (404).

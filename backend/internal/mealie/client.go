@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -278,12 +279,9 @@ func (c *Client) UpdateRecipe(ctx context.Context, slug string, r recipeimport.M
 	if err := c.doJSON(ctx, http.MethodGet, path, "", nil, &m); err != nil {
 		return err
 	}
-	ings := make([]any, 0, len(r.Ingredients))
-	for _, s := range r.Ingredients {
-		ings = append(ings, map[string]any{
-			"quantity": 0, "unit": nil, "food": nil, "note": s, "display": s,
-			"title": nil, "originalText": nil, "referenceId": uuid.NewString(),
-		})
+	ings, err := c.ingredients(ctx, r.Ingredients)
+	if err != nil {
+		return err
 	}
 	steps := make([]any, 0, len(r.Steps))
 	for _, s := range r.Steps {
@@ -382,4 +380,158 @@ func (c *Client) SetImage(ctx context.Context, slug string, jpg []byte) error {
 		return err
 	}
 	return c.do(ctx, http.MethodPut, "/api/recipes/"+url.PathEscape(slug)+"/image", "", ct, body, nil)
+}
+
+type catalogItem = map[string]any
+
+// catalog holds Mealie's foods, units and labels for one recipe update.
+type catalog struct {
+	foods, units, labels []catalogItem
+}
+
+func (c *Client) list(ctx context.Context, path string) ([]catalogItem, error) {
+	var res struct {
+		Items []catalogItem `json:"items"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, path, "perPage=-1", nil, &res); err != nil {
+		return nil, err
+	}
+	return res.Items, nil
+}
+
+func (c *Client) loadCatalog(ctx context.Context) (catalog, error) {
+	var cat catalog
+	var err error
+	if cat.foods, err = c.list(ctx, "/api/foods"); err != nil {
+		return cat, err
+	}
+	if cat.units, err = c.list(ctx, "/api/units"); err != nil {
+		return cat, err
+	}
+	cat.labels, err = c.list(ctx, "/api/groups/labels")
+	return cat, err
+}
+
+func names(items []catalogItem) []string {
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		if n, _ := it["name"].(string); strings.TrimSpace(n) != "" {
+			out = append(out, strings.TrimSpace(n))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Catalog returns the food, unit and label names an import prompt is given.
+func (c *Client) Catalog(ctx context.Context) (recipeimport.Catalog, error) {
+	cat, err := c.loadCatalog(ctx)
+	if err != nil {
+		return recipeimport.Catalog{}, err
+	}
+	return recipeimport.Catalog{Foods: names(cat.foods), Units: names(cat.units), Labels: names(cat.labels)}, nil
+}
+
+// nameKey folds case, spacing and a plural last word, so "Green Onions"
+// finds "green onion".
+func nameKey(s string) string {
+	words := strings.Fields(strings.ToLower(s))
+	if len(words) == 0 {
+		return ""
+	}
+	w := words[len(words)-1]
+	switch {
+	case strings.HasSuffix(w, "ies") && len(w) > 4:
+		w = w[:len(w)-3] + "y"
+	case strings.HasSuffix(w, "oes"), strings.HasSuffix(w, "ches"), strings.HasSuffix(w, "shes"),
+		strings.HasSuffix(w, "ses") && !strings.HasSuffix(w, "sses"), strings.HasSuffix(w, "xes"):
+		w = w[:len(w)-2]
+	case strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") && !strings.HasSuffix(w, "us"):
+		w = w[:len(w)-1]
+	}
+	words[len(words)-1] = w
+	return strings.Join(words, " ")
+}
+
+// find returns the item whose name, plural or abbreviation matches name.
+func find(items []catalogItem, name string) catalogItem {
+	k := nameKey(name)
+	for _, field := range []string{"name", "pluralName", "abbreviation", "pluralAbbreviation"} {
+		for _, it := range items {
+			if v, _ := it[field].(string); v != "" && nameKey(v) == k {
+				return it
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Client) ensureFood(ctx context.Context, cat *catalog, name, label string) (catalogItem, error) {
+	if f := find(cat.foods, name); f != nil {
+		return f, nil
+	}
+	body := map[string]any{"name": name}
+	if l := find(cat.labels, label); l != nil {
+		body["labelId"] = l["id"]
+	}
+	var created catalogItem
+	if err := c.doJSON(ctx, http.MethodPost, "/api/foods", "", body, &created); err != nil {
+		return nil, err
+	}
+	cat.foods = append(cat.foods, created)
+	return created, nil
+}
+
+func (c *Client) ensureUnit(ctx context.Context, cat *catalog, name string) (catalogItem, error) {
+	if u := find(cat.units, name); u != nil {
+		return u, nil
+	}
+	var created catalogItem
+	if err := c.doJSON(ctx, http.MethodPost, "/api/units", "", map[string]any{"name": name}, &created); err != nil {
+		return nil, err
+	}
+	cat.units = append(cat.units, created)
+	return created, nil
+}
+
+// ingredients resolves each line's food and unit, creating missing ones.
+func (c *Client) ingredients(ctx context.Context, in []recipeimport.MealieIngredient) ([]any, error) {
+	out := make([]any, 0, len(in))
+	var cat *catalog
+	for _, ing := range in {
+		var food, unit any
+		if ing.Food != "" || ing.Unit != "" {
+			if cat == nil {
+				loaded, err := c.loadCatalog(ctx)
+				if err != nil {
+					return nil, err
+				}
+				cat = &loaded
+			}
+		}
+		if ing.Food != "" {
+			f, err := c.ensureFood(ctx, cat, ing.Food, ing.Label)
+			if err != nil {
+				return nil, err
+			}
+			food = f
+		}
+		if ing.Unit != "" {
+			u, err := c.ensureUnit(ctx, cat, ing.Unit)
+			if err != nil {
+				return nil, err
+			}
+			unit = u
+		}
+		display := ""
+		if food == nil && unit == nil {
+			display = ing.Note
+		}
+		out = append(out, map[string]any{
+			"quantity": ing.Quantity, "unit": unit, "food": food, "note": ing.Note,
+			"display": display, "title": ing.Title, "originalText": ing.OriginalText,
+			"referenceId": uuid.NewString(),
+		})
+	}
+	return out, nil
 }

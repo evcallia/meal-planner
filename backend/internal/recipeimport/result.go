@@ -25,10 +25,16 @@ type RecipeResult struct {
 	Notes           *string      `json:"notes"`
 }
 
-// Ingredient Kind is "header" or "item".
+// Ingredient Kind is "header" or "item". Text is the line as printed; the
+// parsed fields are nil in results from before ingredients were parsed.
 type Ingredient struct {
-	Kind string `json:"kind"`
-	Text string `json:"text"`
+	Kind     string   `json:"kind"`
+	Text     string   `json:"text"`
+	Quantity *float64 `json:"quantity,omitempty"`
+	Unit     *string  `json:"unit,omitempty"`
+	Food     *string  `json:"food,omitempty"`
+	Note     *string  `json:"note,omitempty"`
+	Label    *string  `json:"label,omitempty"`
 }
 
 // DishPhoto Page is 1-based; Box is [x0, y0, x1, y1] as fractions of the page.

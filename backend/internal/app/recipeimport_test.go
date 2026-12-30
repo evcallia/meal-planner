@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/jpeg"
@@ -462,5 +463,48 @@ func TestUnauthenticatedCrossSiteIs401(t *testing.T) {
 	hdr := map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}
 	if resp := uploadWith(t, ta, hdr, nil); resp.Status != 401 {
 		t.Errorf("status = %d: %s", resp.Status, resp.Body)
+	}
+}
+
+func queuedFile(t *testing.T, store recipeimport.Store, name string) string {
+	jobs, err := store.List()
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("jobs = %+v err=%v", jobs, err)
+	}
+	b, err := os.ReadFile(filepath.Join(store.Root, "queue", jobs[0].ID, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestUploadSendsMealieCatalog(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	ta.App.ImportCatalog = func(context.Context) (recipeimport.Catalog, error) {
+		return recipeimport.Catalog{Foods: []string{"Green Onion"}, Labels: []string{"Produce"}}, nil
+	}
+	if resp := ta.upload(t, "", images(t, 1)...); resp.Status != 202 {
+		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
+	}
+	if req := queuedFile(t, store, "request.jsonl"); !strings.Contains(req, "Food list: Green Onion") {
+		t.Fatalf("request lacks catalog: %.200s", req)
+	}
+	if schema := queuedFile(t, store, "schema.json"); !strings.Contains(schema, `"Produce"`) {
+		t.Fatal("schema lacks labels")
+	}
+}
+
+func TestUploadWithoutCatalogStillQueues(t *testing.T) {
+	ta := newTestApp(t)
+	store := enableRecipeImport(t, ta)
+	ta.App.ImportCatalog = func(context.Context) (recipeimport.Catalog, error) {
+		return recipeimport.Catalog{}, errors.New("mealie asleep")
+	}
+	if resp := ta.upload(t, "", images(t, 1)...); resp.Status != 202 {
+		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
+	}
+	if req := queuedFile(t, store, "request.jsonl"); strings.Contains(req, "Food list") {
+		t.Fatal("unexpected catalog")
 	}
 }

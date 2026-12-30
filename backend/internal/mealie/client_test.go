@@ -29,6 +29,8 @@ type fake struct {
 	mu   sync.Mutex
 	reqs []rec
 	h    func(w http.ResponseWriter, r *http.Request, body []byte)
+	// catalog, when set, answers food/unit/label calls inside recipeServer.
+	catalog func(w http.ResponseWriter, r *http.Request, body []byte) bool
 }
 
 func (f *fake) server(t *testing.T) *httptest.Server {
@@ -114,6 +116,7 @@ func recipeServer(t *testing.T, f *fake) *httptest.Server {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/api/organizers/"):
 			org(w, r, b)
+		case f.catalog != nil && f.catalog(w, r, b):
 		case r.Method == "POST" && r.URL.Path == "/api/recipes":
 			js(w, 201, "my-slug")
 		case r.Method == "GET" && r.URL.Path == "/api/recipes/my-slug":
@@ -149,7 +152,7 @@ func TestCreateRecipeSequence(t *testing.T) {
 	slug, err := createRecipe(c, context.Background(), recipeimport.MealieRecipe{
 		Name: "Soup", OrgURL: "Book", Source: "Book, pg. 3", Description: "d", Notes: "n", RecipeYield: "4",
 		PrepTime: "5 min", PerformTime: "10 min", TotalTime: "15 min",
-		Ingredients: []string{"1 cup a", "2 b"}, Steps: []string{"Mix", "Bake"},
+		Ingredients: []recipeimport.MealieIngredient{{Note: "1 cup a"}, {Note: "2 b"}}, Steps: []string{"Mix", "Bake"},
 		Categories: []string{"Dinner"}, Tags: []string{"Quick"},
 	})
 	if err != nil || slug != "my-slug" {
@@ -411,6 +414,7 @@ func dupServer(t *testing.T, f *fake, taken string) *httptest.Server {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/api/organizers/"):
 			organizerHandler(nil)(w, r, b)
+		case f.catalog != nil && f.catalog(w, r, b):
 		case r.Method == "POST" && r.URL.Path == "/api/recipes":
 			var in map[string]string
 			json.Unmarshal(b, &in)
@@ -604,5 +608,78 @@ func TestRecipeIngredientsTopLevel404IsError(t *testing.T) {
 	c := New(f.server(t).URL, "tok", nil)
 	if _, err := c.RecipeIngredients(context.Background(), "nope"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func catalogHandler(foods, units, labels []map[string]any) func(http.ResponseWriter, *http.Request, []byte) bool {
+	lists := map[string]*[]map[string]any{"/api/foods": &foods, "/api/units": &units, "/api/groups/labels": &labels}
+	return func(w http.ResponseWriter, r *http.Request, b []byte) bool {
+		l, ok := lists[r.URL.Path]
+		if !ok {
+			return false
+		}
+		if r.Method == "GET" {
+			js(w, 200, map[string]any{"items": *l})
+			return true
+		}
+		var in map[string]any
+		json.Unmarshal(b, &in)
+		in["id"] = "new-" + in["name"].(string)
+		*l = append(*l, in)
+		js(w, 201, in)
+		return true
+	}
+}
+
+func TestUpdateRecipeResolvesFoodsAndUnits(t *testing.T) {
+	f := &fake{catalog: catalogHandler(
+		[]map[string]any{{"id": "f1", "name": "Green Onion", "pluralName": "Green Onions"}},
+		[]map[string]any{{"id": "u1", "name": "Cup", "abbreviation": "c"}},
+		[]map[string]any{{"id": "l1", "name": "Produce"}},
+	)}
+	s := recipeServer(t, f)
+	_, err := createRecipe(New(s.URL, "tok", s.Client()), context.Background(), recipeimport.MealieRecipe{Name: "x",
+		Ingredients: []recipeimport.MealieIngredient{
+			{Title: "Salad", Quantity: 2, Unit: "cups", Food: "green onions", Note: "sliced", OriginalText: "2 cups scallions, sliced"},
+			{Quantity: 1, Food: "Fennel", Label: "Produce"},
+			{Quantity: 1, Food: "fennel"},
+			{Quantity: 2, Unit: "Sprig", Food: "Thyme"},
+			{Note: "Serve with rice"},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ings := putBody(t, f)["recipeIngredient"].([]any)
+	get := func(i int, k string) any { return ings[i].(map[string]any)[k] }
+	id := func(i int, k string) any { v, _ := get(i, k).(map[string]any); return v["id"] }
+	if id(0, "food") != "f1" || id(0, "unit") != "u1" || get(0, "title") != "Salad" || get(0, "quantity") != 2.0 ||
+		get(0, "note") != "sliced" || get(0, "originalText") != "2 cups scallions, sliced" {
+		t.Fatalf("line 0 %v", ings[0])
+	}
+	if id(1, "food") != "new-Fennel" || id(2, "food") != "new-Fennel" || id(3, "unit") != "new-Sprig" {
+		t.Fatalf("created %v", ings)
+	}
+	if get(4, "food") != nil || get(4, "display") != "Serve with rice" {
+		t.Fatalf("note line %v", ings[4])
+	}
+	var posts []string
+	for _, r := range f.reqs {
+		if r.Method == "POST" && r.Path != "/api/recipes" {
+			posts = append(posts, r.Path+" "+string(r.Body))
+		}
+	}
+	if len(posts) != 3 || !strings.Contains(posts[0], `"labelId":"l1"`) {
+		t.Fatalf("posts %v", posts)
+	}
+}
+
+func TestCatalogListsNames(t *testing.T) {
+	f := &fake{}
+	h := catalogHandler([]map[string]any{{"name": "Salt"}, {"name": "Apple"}}, []map[string]any{{"name": "Cup"}}, []map[string]any{{"name": "Produce"}})
+	f.h = func(w http.ResponseWriter, r *http.Request, b []byte) { h(w, r, b) }
+	s := f.server(t)
+	got, err := New(s.URL, "tok", s.Client()).Catalog(context.Background())
+	if err != nil || strings.Join(got.Foods, ",") != "Apple,Salt" || got.Units[0] != "Cup" || got.Labels[0] != "Produce" {
+		t.Fatalf("got %+v err %v", got, err)
 	}
 }

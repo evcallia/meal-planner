@@ -16,7 +16,7 @@ type vocab struct {
 
 func TestBuildRequestOneImageBlockPerPageInOrder(t *testing.T) {
 	imgs := [][]byte{[]byte("first-jpeg"), []byte("second-jpeg")}
-	line, err := BuildRequest(imgs)
+	line, err := BuildRequest(imgs, Catalog{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestBuildRequestOneImageBlockPerPageInOrder(t *testing.T) {
 }
 
 func TestBuildRequestRejectsZeroImages(t *testing.T) {
-	if _, err := BuildRequest(nil); err == nil {
+	if _, err := BuildRequest(nil, Catalog{}); err == nil {
 		t.Fatal("want error for zero images")
 	}
 }
@@ -72,7 +72,7 @@ func TestSchemaRequiresContainsRecipeAndRecipes(t *testing.T) {
 	var s struct {
 		Required []string `json:"required"`
 	}
-	if err := json.Unmarshal(Schema(), &s); err != nil {
+	if err := json.Unmarshal(Schema(nil), &s); err != nil {
 		t.Fatal(err)
 	}
 	have := map[string]bool{}
@@ -110,7 +110,7 @@ func TestSchemaEnumsComeFromVocabulary(t *testing.T) {
 			} `json:"recipes"`
 		} `json:"properties"`
 	}
-	if err := json.Unmarshal(Schema(), &s); err != nil {
+	if err := json.Unmarshal(Schema(nil), &s); err != nil {
 		t.Fatal(err)
 	}
 	p := s.Properties.Recipes.Items.Properties
@@ -145,7 +145,8 @@ func TestResultUnmarshalsSample(t *testing.T) {
 		t.Fatalf("result = %+v", r)
 	}
 	rec := r.Recipes[0]
-	if rec.Ingredients[0].Kind != "header" || rec.Ingredients[1].Kind != "item" {
+	if rec.Ingredients[0].Kind != "header" || rec.Ingredients[1].Kind != "item" ||
+		*rec.Ingredients[2].Quantity != 1.5 || *rec.Ingredients[2].Unit != "Pound" || *rec.Ingredients[2].Food != "Chicken Thighs" {
 		t.Fatalf("ingredients = %+v", rec.Ingredients)
 	}
 	if rec.DishPhoto == nil || rec.DishPhoto.Page != 1 || rec.DishPhoto.Box[2] != 0.9 {
@@ -159,10 +160,49 @@ func TestResultUnmarshalsSample(t *testing.T) {
 // The claude CLI refuses --json-schema when the schema carries a "$schema" key.
 func TestSchemaHasNoDollarSchema(t *testing.T) {
 	var s map[string]any
-	if err := json.Unmarshal(Schema(), &s); err != nil {
+	if err := json.Unmarshal(Schema(nil), &s); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := s["$schema"]; ok {
-		t.Fatal("Schema() must not contain $schema")
+		t.Fatal("Schema(nil) must not contain $schema")
+	}
+}
+
+func TestBuildRequestAppendsCatalog(t *testing.T) {
+	line, err := BuildRequest([][]byte{[]byte("jpeg")}, Catalog{Foods: []string{"Green Onion", "Salt"}, Units: []string{"Cup"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		Message struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(line, &req); err != nil {
+		t.Fatal(err)
+	}
+	c := req.Message.Content
+	if len(c) != 3 || c[2].Text != "Food list: Green Onion; Salt\nUnit list: Cup\n" {
+		t.Fatalf("content %+v", c)
+	}
+}
+
+func ingredientProps(t *testing.T, schema []byte) map[string]any {
+	var s map[string]any
+	if err := json.Unmarshal(schema, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s["properties"].(map[string]any)["recipes"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["ingredients"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+}
+
+func TestSchemaLimitsLabelsWhenGiven(t *testing.T) {
+	got := ingredientProps(t, Schema([]string{"Produce", "Dairy"}))["label"].(map[string]any)["enum"]
+	if !reflect.DeepEqual(got, []any{"Produce", "Dairy", nil}) {
+		t.Fatalf("label enum %v", got)
+	}
+	if _, ok := ingredientProps(t, Schema(nil))["label"].(map[string]any)["enum"]; ok {
+		t.Fatal("label enum without labels")
 	}
 }

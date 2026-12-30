@@ -1,6 +1,5 @@
 The attached images are photos of one or more cookbook pages, in page order. Transcribe every recipe on them.
 
-- ingredient_lines: each ingredient line exactly as printed, including quantity, unit and preparation. Write mixed numbers with a space ("1 1/2", "2 3/4"); never "11/2". A sub-recipe heading ("For the sauce") is its own entry with kind = header, as printed; every other line has kind = item.
 - steps: each instruction step as printed, without its number. A recipe that continues on a page that was not included is still returned, with incomplete = true.
 - page: the printed page number, if visible.
 - dish_photo: the bounding box of a photo of the finished dish, if a page shows one; otherwise null.
@@ -9,14 +8,18 @@ The attached images are photos of one or more cookbook pages, in page order. Tra
 - Diet tags only when every ingredient as printed qualifies, before the substitutions below. Treat as gluten: wheat, flour, pasta, bread, breadcrumbs, panko, soy sauce (unless tamari), most broths and stocks unless marked gluten-free, beer, barley, rye, and oats unless marked gluten-free. Treat as dairy: milk, butter, ghee, cheese, cream, yogurt, sour cream. Vegetarian excludes meat, fish and fish sauce; Vegan also excludes egg, dairy and honey.
 - Protein tags (Chicken, Beef, Pork, Lamb, Fish, Seafood, Egg) only when that protein is a main component of the dish, not when it is a minor or binding ingredient: an omelet is Egg; cookies, cakes or breading with eggs are not.
 
-ingredients follow these rules:
-- One entry per ingredient: capitalized, with no quantity or unit.
-- If there are several of an item bought one at a time (whole produce, cans, jars, bottles), add a duplicate entry for each (2 apples -> Apple, Apple; 2 cans salmon -> Canned Salmon, Canned Salmon).
-- If it is sold in a pack, bag, loaf, bunch or head, or is a part of one, use one plural entry instead: 3 eggs -> Eggs; 4 burger buns -> Burger Buns; 4 slices bread -> Bread; 3 cloves garlic -> Garlic; 5 artichoke hearts -> Artichoke Hearts; 4 green onions -> Green Onions; 2 bay leaves -> Bay Leaves.
-- Section headers become kind "header": all caps, simplified where possible ("For the sauce" -> SAUCE).
-- Strip brand names.
-- No leading or trailing whitespace.
-- Whenever yogurt or sour cream is listed, append "/Cottage Cheese" (Greek Yogurt/Cottage Cheese).
-- Keep alternatives as written (Honey or Syrup), naming each form: "2 garlic cloves or 1 tsp garlic powder" -> Garlic or Garlic Powder. Never repeat the same name (no "Garlic or Garlic"); if both alternatives are the same ingredient, write it once.
+ingredients: one entry per printed ingredient line, in order.
+- A sub-recipe heading ("For the sauce") is kind = header: text is the heading simplified to title case ("For the sauce" -> Sauce), every other field null. Every other line is kind = item.
+- text: the line exactly as printed, with mixed numbers written with a space ("1 1/2", "2 3/4"); never "11/2".
+- quantity: the amount as a number (1 1/2 -> 1.5, ½ -> 0.5), or null when none is printed. For a range use the larger number and start the note with the range: "3-4 cups broccoli" -> quantity 4, note "3-4".
+- unit: the singular, capitalized unit (Cup, Tablespoon, Teaspoon, Pound, Ounce, Clove, Can), using the unit list's name when one fits; null for counted items ("2 apples" -> quantity 2, unit null, food Apple).
+- food: the grocery item, capitalized, with no amount, unit, brand, size or preparation. When the food list has the same item, use that exact name even if the recipe words it differently (scallions -> Green Onion). Otherwise name it the way a shopping list would.
+- note: everything else on the line (preparation, size, "to taste", "for garnish"), without repeating the food name: "1 cup fresh basil leaves, chopped" -> note "fresh leaves, chopped". Null when nothing is left.
+- label: the grocery section where the food is shelved.
+- Salt of any kind (kosher, sea, flaky) is food Salt, and those words are dropped. Pepper meaning black pepper is Black Pepper. "Salt and pepper" is two entries, Salt and Black Pepper, each with the line's quantity and unit.
+- Zest or juice of whole fruit counts the fruit: "zest of 1 lemon" -> quantity 1, food Lemon, note "zest"; "juice of half a lime" -> quantity 0.5, food Lime, note "juice".
+- Alternatives stay one entry, joined with "/": "2 tbsp honey or maple syrup" -> food Honey/Maple Syrup; "2 garlic cloves or 1 tsp garlic powder" -> Garlic/Garlic Powder. Never repeat the same name.
+- Whenever yogurt or sour cream is listed, append "/Cottage Cheese" to the food (Greek Yogurt/Cottage Cheese).
+- Several lines for the same food stay separate entries.
 
-Example: "1 cup Thrive Market orange juice / 1 tsp oregano / 2 apples / 3 cloves garlic / 1 cup plain Greek yogurt / For the sauce / 2 tbs honey or syrup" becomes items Orange Juice, Oregano, Apple, Apple, Garlic, Greek Yogurt/Cottage Cheese, header SAUCE, item Honey or Syrup.
+Example: "For the sauce / 1 cup Thrive Market orange juice / 2 apples / 3 cloves garlic, minced / Kosher salt and freshly ground pepper" becomes header Sauce; 1, Cup, Orange Juice; 2, null, Apple; 3, Clove, Garlic, note "minced"; Salt and Black Pepper with quantity null, the pepper's note "freshly ground".

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strings"
 )
 
 //go:embed prompt.txt
@@ -41,9 +42,26 @@ type request struct {
 	Message message `json:"message"`
 }
 
+// Catalog is Mealie's current foods, units and labels, sent with the prompt so
+// Claude reuses existing names. Empty when Mealie was unreachable.
+type Catalog struct {
+	Foods, Units, Labels []string
+}
+
+func (c Catalog) text() string {
+	var b strings.Builder
+	if len(c.Foods) > 0 {
+		b.WriteString("Food list: " + strings.Join(c.Foods, "; ") + "\n")
+	}
+	if len(c.Units) > 0 {
+		b.WriteString("Unit list: " + strings.Join(c.Units, "; ") + "\n")
+	}
+	return b.String()
+}
+
 // BuildRequest returns one newline-terminated stream-json user message: an
-// image block per JPEG in page order, then the prompt as a text block.
-func BuildRequest(images [][]byte) ([]byte, error) {
+// image block per JPEG in page order, the prompt, then the catalog if any.
+func BuildRequest(images [][]byte, cat Catalog) ([]byte, error) {
 	if len(images) == 0 {
 		return nil, errors.New("recipeimport: at least one image is required")
 	}
@@ -59,6 +77,9 @@ func BuildRequest(images [][]byte) ([]byte, error) {
 		})
 	}
 	blocks = append(blocks, contentBlock{Type: "text", Text: prompt})
+	if t := cat.text(); t != "" {
+		blocks = append(blocks, contentBlock{Type: "text", Text: t})
+	}
 	line, err := json.Marshal(request{Type: "user", Message: message{Role: "user", Content: blocks}})
 	if err != nil {
 		return nil, err
@@ -67,8 +88,8 @@ func BuildRequest(images [][]byte) ([]byte, error) {
 }
 
 // Schema returns schema.json with the category and tag enums filled in from
-// vocabulary.json.
-func Schema() []byte {
+// vocabulary.json, and the ingredient label limited to labels when given.
+func Schema(labels []string) []byte {
 	var vocab struct {
 		Categories []string `json:"categories"`
 		Tags       []string `json:"tags"`
@@ -85,6 +106,14 @@ func Schema() []byte {
 	cats["minItems"] = 1
 	cats["items"].(map[string]any)["enum"] = vocab.Categories
 	props["tags"].(map[string]any)["items"].(map[string]any)["enum"] = vocab.Tags
+	if len(labels) > 0 {
+		ing := props["ingredients"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+		enum := make([]any, 0, len(labels)+1)
+		for _, l := range labels {
+			enum = append(enum, l)
+		}
+		ing["label"].(map[string]any)["enum"] = append(enum, nil)
+	}
 	out, err := json.Marshal(schema)
 	if err != nil {
 		panic(err)

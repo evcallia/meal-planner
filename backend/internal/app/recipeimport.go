@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"mealplanner/internal/httpx"
@@ -28,6 +30,8 @@ const (
 	importMaxBook   = 100
 	importMaxActive = 5
 	importMinFree   = 1 << 30
+	// importCatalogTimeout covers Mealie waking from scale-to-zero.
+	importCatalogTimeout = 45 * time.Second
 	// Body cap: all images plus slack for multipart framing and the book field.
 	importBodyLimit = importMaxImages*importMaxImage + 1<<20
 )
@@ -204,7 +208,16 @@ func (a *App) handleRecipeImportUpload(w http.ResponseWriter, r *http.Request, u
 			return
 		}
 	}
-	id, err := a.RecipeImports.Enqueue(recipeimport.JobMeta{UserSub: user.Sub, Book: book}, images)
+	meta := recipeimport.JobMeta{UserSub: user.Sub, Book: book}
+	if a.ImportCatalog != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), importCatalogTimeout)
+		meta.Catalog, err = a.ImportCatalog(ctx)
+		cancel()
+		if err != nil {
+			log.Printf("recipe import: Mealie catalog unavailable, importing without it: %v", err)
+		}
+	}
+	id, err := a.RecipeImports.Enqueue(meta, images)
 	if err != nil {
 		log.Printf("recipe import: enqueue failed: %v", err)
 		httpx.Detail(w, http.StatusInternalServerError, "Could not queue import")
