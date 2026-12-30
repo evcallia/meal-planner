@@ -487,7 +487,7 @@ func TestUploadSendsMealieCatalog(t *testing.T) {
 	if resp := ta.upload(t, "", images(t, 1)...); resp.Status != 202 {
 		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
 	}
-	if req := queuedFile(t, store, "request.jsonl"); !strings.Contains(req, "Food list: Green Onion") {
+	if req := queuedFile(t, store, "request.jsonl"); !strings.Contains(req, `food_list\":[\"Green Onion`) {
 		t.Fatalf("request lacks catalog: %.200s", req)
 	}
 	if schema := queuedFile(t, store, "schema.json"); !strings.Contains(schema, `"Produce"`) {
@@ -504,7 +504,7 @@ func TestUploadWithoutCatalogStillQueues(t *testing.T) {
 	if resp := ta.upload(t, "", images(t, 1)...); resp.Status != 202 {
 		t.Fatalf("status = %d: %s", resp.Status, resp.Body)
 	}
-	if req := queuedFile(t, store, "request.jsonl"); strings.Contains(req, "Food list") {
+	if req := queuedFile(t, store, "request.jsonl"); strings.Contains(req, "Reference data") {
 		t.Fatal("unexpected catalog")
 	}
 }

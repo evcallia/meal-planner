@@ -12,8 +12,8 @@ ingredients: one entry per printed ingredient line, in order.
 - A sub-recipe heading ("For the sauce") is kind = header: text is the heading simplified to title case ("For the sauce" -> Sauce), every other field null. Every other line is kind = item.
 - text: the line exactly as printed, with mixed numbers written with a space ("1 1/2", "2 3/4"); never "11/2".
 - quantity: the amount as a number (1 1/2 -> 1.5, ½ -> 0.5), or null when none is printed. For a range use the larger number and start the note with the range: "3-4 cups broccoli" -> quantity 4, note "3-4".
-- unit: the singular, capitalized unit (Cup, Tablespoon, Teaspoon, Pound, Ounce, Clove, Can), using the unit list's name when one fits; null for counted items ("2 apples" -> quantity 2, unit null, food Apple).
-- food: the grocery item, capitalized, with no amount, unit, brand, size or preparation. When the food list has the same item, use that exact name even if the recipe words it differently (scallions -> Green Onion). Otherwise name it the way a shopping list would.
+- unit: the singular, capitalized unit (Cup, Tablespoon, Teaspoon, Pound, Ounce, Clove, Can), using the unit_list name when one fits; null for counted items ("2 apples" -> quantity 2, unit null, food Apple).
+- food: the grocery item, capitalized, with no amount, unit, brand, size or preparation. When food_list has the same item, use that exact name even if the recipe words it differently (scallions -> Green Onion). Otherwise name it the way a shopping list would.
 - note: everything else on the line (preparation, size, "to taste", "for garnish"), without repeating the food name: "1 cup fresh basil leaves, chopped" -> note "fresh leaves, chopped". Null when nothing is left.
 - label: the grocery section where the food is shelved.
 - Salt of any kind (kosher, sea, flaky) is food Salt, and those words are dropped. Pepper meaning black pepper is Black Pepper. "Salt and pepper" is two entries, Salt and Black Pepper, each with the line's quantity and unit.

@@ -28,8 +28,8 @@
                 "kind": {"type": "string", "enum": ["header", "item"]},
                 "text": {"type": "string"},
                 "quantity": {"type": ["number", "null"]},
-                "unit": {"type": ["string", "null"]},
-                "food": {"type": ["string", "null"]},
+                "unit": {"type": ["string", "null"], "maxLength": 40},
+                "food": {"type": ["string", "null"], "maxLength": 80},
                 "note": {"type": ["string", "null"]},
                 "label": {"type": ["string", "null"]}
               }
