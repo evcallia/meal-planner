@@ -136,8 +136,15 @@ func TestIngredientLinesDetailIsDisplayWhenItAddsSomething(t *testing.T) {
 		{Display: " 2 cups flour, sifted ", Quantity: qp(2), Unit: &Unit{Name: "cup"}, Food: &Food{Name: "flour"}},
 		{Display: "olive oil", Food: &Food{Name: "olive oil"}},
 		{Note: "1 tsp salt", Display: "1 tsp salt"},
+		{Display: "Avocados", Quantity: qp(0), Food: &Food{Name: "Avocado"}},
+		{Display: "Shallots, minced", Note: "minced", Food: &Food{Name: "Shallot"}},
+		{Display: "2 Shallots", Quantity: qp(2), Food: &Food{Name: "Shallot", PluralName: "shallots"}},
+		{Display: "2 Shallots, minced", Quantity: qp(2), Note: "minced", Food: &Food{Name: "Shallot", PluralName: "Shallots"}},
 	})
-	want := []Line{{Text: "Flour", Detail: "2 cups flour, sifted"}, {Text: "Olive Oil"}, {Text: "1 tsp salt"}}
+	want := []Line{{Text: "Flour", Detail: "2 cups flour, sifted"}, {Text: "Olive Oil"}, {Text: "1 tsp salt"},
+		{Text: "Avocado"}, {Text: "Shallot", Detail: "Shallots, minced"},
+		{Text: "Shallot", Quantity: 2, Plural: "Shallots"},
+		{Text: "Shallot", Quantity: 2, Plural: "Shallots", Detail: "2 Shallots, minced"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
@@ -150,7 +157,7 @@ func TestIngredientLinesHeadersGoOnTheNextLine(t *testing.T) {
 		{Note: "Sugar"},
 		{Title: " Sauce ", Note: "SOY MIX"},
 		{Note: "DRESSING", ReferencedRecipe: &RecipeRef{ID: "d1"}},
-		{Display: "1 cup oil", Food: &Food{Name: "oil"}},
+		{Display: "1 cup oil", Quantity: qp(1), Unit: &Unit{Name: "cup"}, Food: &Food{Name: "oil"}},
 		{Note: "GARNISH"},
 	})
 	want := []Line{

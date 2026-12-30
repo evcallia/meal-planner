@@ -138,7 +138,7 @@ describe('ItemizeFromMeals', () => {
     expect(screen.getByText('1 selected')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    expect(await screen.findByDisplayValue('Rice')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Edit Rice' })).toBeInTheDocument()
     expect(mockIngredients).toHaveBeenCalledWith('a1')
   })
 
@@ -149,7 +149,7 @@ describe('ItemizeFromMeals', () => {
     fireEvent.click(within(dayGroup(2)).getByRole('checkbox', { name: 'Tacos' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
-    await waitFor(() => expect(screen.getAllByDisplayValue('Tortillas')).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Edit Tortillas' })).toHaveLength(2))
     expect(screen.getAllByRole('region')).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'Add 4 items' }))
     await waitFor(() => expect(onAdded).toHaveBeenCalled())
@@ -238,8 +238,8 @@ describe('ItemizeFromMeals', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
       await waitFor(() => expect(screen.getAllByRole('region')).toHaveLength(2))
-      await screen.findByDisplayValue('Tortillas')
-      await screen.findByDisplayValue('Rice')
+      await screen.findByRole('button', { name: 'Edit Tortillas' })
+      await screen.findByRole('button', { name: 'Edit Rice' })
       fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
       await waitFor(() => expect(onAdded).toHaveBeenCalled())
       const sent = mockItemize.mock.calls[0][0]

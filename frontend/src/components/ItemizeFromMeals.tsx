@@ -6,7 +6,7 @@ import { decodeHtmlEntities } from '../utils/html';
 import { splitHtmlLines } from '../utils/htmlLines';
 import { lineRecipes, recipeMissing } from '../utils/mealieLink';
 import { matchRecipes } from './RecipeSuggestions';
-import { ItemizeReview, formatMealDate, type ItemizeSelection } from './ItemizeReview';
+import { ItemizeReview, formatMealDate, type ItemizeSelection, type RecipeApp } from './ItemizeReview';
 
 const INITIAL_DAYS = 8;
 const MORE_DAYS = 7;
@@ -14,6 +14,8 @@ const MORE_DAYS = 7;
 interface ItemizeFromMealsProps {
   recipes: MealieRecipe[];
   sync: (force?: boolean) => Promise<boolean>;
+  publicUrl?: string;
+  app?: RecipeApp;
   onClose: () => void;
   onAdded: (result: ItemizeResult, added: number) => void;
 }
@@ -32,7 +34,7 @@ function lineText(html: string): string {
   return decodeHtmlEntities(html.replace(/<[^>]*>/g, '')).trim();
 }
 
-export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFromMealsProps) {
+export function ItemizeFromMeals({ recipes, sync, publicUrl, app, onClose, onAdded }: ItemizeFromMealsProps) {
   const isOnline = useOnlineStatus();
   const [days, setDays] = useState<DayData[]>([]);
   const [loadedDays, setLoadedDays] = useState(0);
@@ -98,7 +100,7 @@ export function ItemizeFromMeals({ recipes, sync, onClose, onAdded }: ItemizeFro
   return (
     <div className="fixed inset-0 z-50 bg-white dark:bg-gray-900 flex flex-col" role="dialog" aria-label="Add from meals">
       {review ? (
-        <ItemizeReview selections={review} onBack={() => setReview(null)} onDone={onAdded} />
+        <ItemizeReview selections={review} recipes={recipes} publicUrl={publicUrl} app={app} onBack={() => setReview(null)} onDone={onAdded} />
       ) : (
         <>
           <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-200 dark:border-gray-700">

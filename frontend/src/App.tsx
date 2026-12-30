@@ -734,7 +734,9 @@ function AppContent() {
     enabled: canSuggestRecipes(settings.mealieRecipes, mealie.available),
     recipes: mealie.recipes,
     sync: mealie.sync,
-  }), [settings.mealieRecipes, mealie.available, mealie.recipes, mealie.sync]);
+    publicUrl: mealie.publicUrl,
+    app: mealieLinking.app,
+  }), [settings.mealieRecipes, mealie.available, mealie.recipes, mealie.sync, mealie.publicUrl, mealieLinking.app]);
   const availablePages = ALL_PAGES.filter(p => p !== 'recipe-import' || recipeImportAvailable === true);
   const enabledPages = availablePages.filter(p => featureEnabled(settings, PAGE_FEATURE_KEYS[p]));
   const visiblePages = enabledPages.length > 0 ? enabledPages : availablePages;

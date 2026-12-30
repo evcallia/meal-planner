@@ -20,6 +20,7 @@ import { toTitleCase } from '../utils/titleCase';
 import { parseServerDate } from '../utils/serverDate';
 import { parseQuantity } from '../utils/quantity';
 import type { ItemizeResult, MealieRecipe } from '../api/client';
+import type { RecipeApp } from './ItemizeReview';
 import { ItemizeFromMeals } from './ItemizeFromMeals';
 
 // Re-exported for the store chips + existing importers; the constant itself
@@ -54,6 +55,8 @@ export interface GroceryMealie {
   enabled: boolean;
   recipes: MealieRecipe[];
   sync: (force?: boolean) => Promise<boolean>;
+  publicUrl?: string;
+  app?: RecipeApp;
 }
 
 const EMPTY_FILTER: string[] = [];
@@ -1540,6 +1543,8 @@ export function GroceryListView({
         <ItemizeFromMeals
           recipes={mealie.recipes}
           sync={mealie.sync}
+          publicUrl={mealie.publicUrl}
+          app={mealie.app}
           onClose={() => setShowItemize(false)}
           onAdded={handleItemized}
         />

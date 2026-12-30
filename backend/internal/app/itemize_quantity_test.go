@@ -26,8 +26,8 @@ func TestIngredientsReturnQuantities(t *testing.T) {
 	enableMealie(t, ta, f)
 	ta.App.DB.Create(&models.MealieRecipe{ID: "r1", Slug: "pie", Name: "Pie"})
 	resp := ta.GET("/api/mealie/recipes/r1/ingredients")
-	want := `{"details":["2 apples, cored",""],"headers":["CRUST",""],"labels":["",""],"lines":["Apples","Flour"],"quantities":[2,0],"subrecipes":[` +
-		`{"details":[""],"error":"","headers":["Sauce"],"hint":"","id":"d1","labels":[""],"lines":["Garlic"],"name":"Dressing","path":[],"quantities":[3]}]}` + "\n"
+	want := `{"details":["2 apples, cored",""],"headers":["CRUST",""],"labels":["",""],"lines":["Apples","Flour"],"plurals":["",""],"quantities":[2,0],"subrecipes":[` +
+		`{"details":[""],"error":"","headers":["Sauce"],"hint":"","id":"d1","labels":[""],"lines":["Garlic"],"name":"Dressing","path":[],"plurals":[""],"quantities":[3]}]}` + "\n"
 	if resp.Status != 200 || string(resp.Body) != want {
 		t.Errorf("status = %d body = %s", resp.Status, resp.Body)
 	}
