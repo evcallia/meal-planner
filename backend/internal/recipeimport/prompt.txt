@@ -17,6 +17,7 @@ ingredients: one entry per printed ingredient line, in order.
 - note: everything else on the line (preparation, size, "to taste", "for garnish"), without repeating the food name: "1 cup fresh basil leaves, chopped" -> note "fresh leaves, chopped". Null when nothing is left.
 - label: the grocery section where the food is shelved.
 - Salt of any kind (kosher, sea, flaky) is food Salt, and those words are dropped. Pepper meaning black pepper is Black Pepper. "Salt and pepper" is two entries, Salt and Black Pepper, each with the line's quantity and unit.
+- Vegetable, avocado, canola, grapeseed and neutral cooking oils (neutral, mild, high-heat) are Olive Oil, and their sprays are Olive Oil Spray; a line offering several of them is just Olive Oil. Every other oil, ghee and butter stays as printed.
 - Zest or juice of whole fruit counts the fruit: "zest of 1 lemon" -> quantity 1, food Lemon, note "zest"; "juice of half a lime" -> quantity 0.5, food Lime, note "juice".
 - Alternatives stay one entry, joined with "/": "2 tbsp honey or maple syrup" -> food Honey/Maple Syrup; "2 garlic cloves or 1 tsp garlic powder" -> Garlic/Garlic Powder. Never repeat the same name.
 - Whenever yogurt or sour cream is listed, append "/Cottage Cheese" to the food (Greek Yogurt/Cottage Cheese).
