@@ -391,6 +391,51 @@ const SYNC_WAIT_MAX_MS = 60_000;
 // write them would be a lie. Its own component so the list fetch only runs
 // once the "Recipe Keeper" section is actually expanded (SettingsSection
 // doesn't mount `children` until `open`).
+// Optional app that opens Mealie recipes; fields save on blur, not per keystroke.
+function RecipeAppSettings({ name, link, onUpdate }: {
+  name: string;
+  link: string;
+  onUpdate: (updates: Partial<Settings>) => void;
+}) {
+  const [draftName, setDraftName] = useState(name);
+  const [draftLink, setDraftLink] = useState(link);
+  useEffect(() => setDraftName(name), [name]);
+  useEffect(() => setDraftLink(link), [link]);
+  const inputClass = 'w-full px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white/70 dark:bg-gray-800/70 text-sm text-gray-900 dark:text-gray-100';
+  return (
+    <div className="space-y-2">
+      <div>
+        <span className="text-gray-900 dark:text-gray-100 font-medium">Recipe app</span>
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          Adds Open in your app next to Open in Mealie. Use {'{slug}'} or {'{url}'} (the Mealie recipe link) in the link.
+        </p>
+      </div>
+      <input
+        type="text"
+        aria-label="Recipe app name"
+        placeholder="App name, e.g. Meshi"
+        value={draftName}
+        onChange={e => setDraftName(e.target.value)}
+        onBlur={() => { if (draftName.trim() !== name) onUpdate({ recipeAppName: draftName.trim() }); }}
+        className={inputClass}
+      />
+      <input
+        type="text"
+        inputMode="url"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        aria-label="Recipe app link"
+        placeholder="meshi://recipe/{slug}"
+        value={draftLink}
+        onChange={e => setDraftLink(e.target.value)}
+        onBlur={() => { if (draftLink.trim() !== link) onUpdate({ recipeAppLink: draftLink.trim() }); }}
+        className={`${inputClass} font-mono`}
+      />
+    </div>
+  );
+}
+
 function RecipeKeeperSettings({ status, onStatusChange, onRefresh }: {
   status: RecipeKeeperStatus;
   onStatusChange: (status: RecipeKeeperStatus) => void;
@@ -930,6 +975,9 @@ export function SettingsModal({ settings, onUpdate, onClose, isDark, onToggleDar
                 )}
                 {settings.mealieRecipes === true && mealieSyncError && (
                   <p role="alert" className="text-sm text-red-600 dark:text-red-400">Could not sync recipes</p>
+                )}
+                {settings.mealieRecipes === true && (
+                  <RecipeAppSettings name={settings.recipeAppName} link={settings.recipeAppLink} onUpdate={onUpdate} />
                 )}
               </>
             )}

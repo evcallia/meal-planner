@@ -85,3 +85,27 @@ export function splitSeparator(text: string): { separator: string; query: string
 export function recipeMissing(id: string | null, recipes: MealieRecipe[] | undefined): boolean {
   return id !== null && !!recipes && recipes.length > 0 && !recipes.some(r => r.id === id);
 }
+
+const UNSAFE_SCHEME = /^\s*(?:javascript|data|vbscript):/i;
+
+// Recipe link in another app from a user template: {slug} and {url} (the Mealie
+// recipe URL) are filled in percent-encoded; a template with neither gets the slug appended.
+export function appRecipeUrl(template: string, recipeSlug: string, mealieUrl: string): string {
+  const t = template.trim();
+  if (!t || !recipeSlug || UNSAFE_SCHEME.test(t)) return '';
+  const slug = encodeURIComponent(recipeSlug);
+  if (!t.includes('{slug}') && !t.includes('{url}')) return t + slug;
+  if (t.includes('{url}') && !mealieUrl) return '';
+  return t.split('{slug}').join(slug).split('{url}').join(encodeURIComponent(mealieUrl));
+}
+
+// Slug of a Mealie recipe page URL (…/r/<slug>), or '' when it is not one.
+export function recipeSlugFromUrl(url: string): string {
+  const m = url.match(/\/r\/([^/?#]+)\/?(?:[?#]|$)/);
+  if (!m) return '';
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return '';
+  }
+}
