@@ -86,14 +86,14 @@ In the existing `.dark body` rule in `index.css`, replace `@apply bg-gray-900;` 
 
 - [ ] **Step 3: Build and verify no errors**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 Expected: Build succeeds with no errors.
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/index.css
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "style: add glass CSS utilities and dark gradient background"
+git add frontend/src/index.css
+git commit -m "style: add glass CSS utilities and dark gradient background"
 ```
 
 ---
@@ -123,14 +123,14 @@ Find context menu divs with `bg-white dark:bg-gray-800 rounded-md border border-
 
 - [ ] **Step 5: Build and verify**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 Expected: Build succeeds.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/components/DayCard.tsx
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "style: convert DayCard to glass styling"
+git add frontend/src/components/DayCard.tsx
+git commit -m "style: convert DayCard to glass styling"
 ```
 
 ---
@@ -162,14 +162,14 @@ Find the div with `bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-
 
 - [ ] **Step 6: Build and verify**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 Expected: Build succeeds.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/components/GroceryListView.tsx
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "style: convert GroceryListView to glass styling"
+git add frontend/src/components/GroceryListView.tsx
+git commit -m "style: convert GroceryListView to glass styling"
 ```
 
 ---
@@ -205,14 +205,14 @@ Find the div with `bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-
 
 - [ ] **Step 7: Build and verify**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 Expected: Build succeeds.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/components/PantryPanel.tsx
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "style: convert PantryPanel to glass styling"
+git add frontend/src/components/PantryPanel.tsx
+git commit -m "style: convert PantryPanel to glass styling"
 ```
 
 ---
@@ -247,14 +247,14 @@ Find the div with `bg-white dark:bg-gray-800 rounded-lg shadow-xl`. Replace with
 
 - [ ] **Step 6: Build and verify**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 Expected: Build succeeds.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/components/MealIdeasPanel.tsx frontend/src/components/StoreFilterBar.tsx frontend/src/components/StoreAutocomplete.tsx frontend/src/components/SettingsModal.tsx
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "style: convert remaining panels, popovers, and modal to glass"
+git add frontend/src/components/MealIdeasPanel.tsx frontend/src/components/StoreFilterBar.tsx frontend/src/components/StoreAutocomplete.tsx frontend/src/components/SettingsModal.tsx
+git commit -m "style: convert remaining panels, popovers, and modal to glass"
 ```
 
 ---
@@ -294,14 +294,14 @@ Find the card div with `bg-white dark:bg-gray-800 rounded-lg shadow-lg`. Replace
 
 - [ ] **Step 6: Build and verify**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 Expected: Build succeeds.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/App.tsx
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "style: convert BottomNav to floating island and update page backgrounds"
+git add frontend/src/App.tsx
+git commit -m "style: convert BottomNav to floating island and update page backgrounds"
 ```
 
 ---
@@ -310,18 +310,18 @@ git -C /Users/evan.callia/Desktop/meal-planner commit -m "style: convert BottomN
 
 - [ ] **Step 1: Run full test suite**
 
-Run: `bash /Users/evan.callia/Desktop/meal-planner/run-tests.sh`
+Run: `bash run-tests.sh`
 Expected: All tests pass (styling changes should not affect any tests).
 
 - [ ] **Step 2: Build for production**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 Expected: Clean build with no warnings.
 
 - [ ] **Step 3: Commit any adjustments**
 
 If any fixes were needed, commit them:
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add -A
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "style: liquid glass QA fixes"
+git add -A
+git commit -m "style: liquid glass QA fixes"
 ```

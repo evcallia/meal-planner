@@ -49,7 +49,7 @@ const loadStores = useCallback(async () => {
 
 - [ ] **Step 2: Run tests to verify nothing broke**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/hooks/__tests__/useStores.test.ts src/hooks/__tests__/useStores.undo.test.ts 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/hooks/__tests__/useStores.test.ts src/hooks/__tests__/useStores.undo.test.ts 2>&1`
 
 Expected: All existing tests pass.
 
@@ -113,7 +113,7 @@ const loadGroceryList = useCallback(async () => {
 
 - [ ] **Step 2: Run tests**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/hooks/__tests__/useGroceryList.test.ts src/hooks/__tests__/useGroceryList.offline.test.ts src/hooks/__tests__/useGroceryList.api-errors.test.ts 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/hooks/__tests__/useGroceryList.test.ts src/hooks/__tests__/useGroceryList.offline.test.ts src/hooks/__tests__/useGroceryList.api-errors.test.ts 2>&1`
 
 Expected: All existing tests pass (some may need minor updates if they assert network-first behavior).
 
@@ -171,7 +171,7 @@ const loadPantryList = useCallback(async () => {
 
 - [ ] **Step 2: Run tests**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/hooks/__tests__/usePantry.test.ts src/hooks/__tests__/usePantry.offline.test.ts src/hooks/__tests__/usePantry.api-errors.test.ts 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/hooks/__tests__/usePantry.test.ts src/hooks/__tests__/usePantry.offline.test.ts src/hooks/__tests__/usePantry.api-errors.test.ts 2>&1`
 
 Expected: All existing tests pass.
 
@@ -411,7 +411,7 @@ try {
 
 - [ ] **Step 4: Run tests**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/components/__tests__/CalendarView.test.tsx 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/components/__tests__/CalendarView.test.tsx 2>&1`
 
 Expected: All existing tests pass.
 
@@ -507,7 +507,7 @@ Update the `StoreFilterBar` usage (lines 382-390) to pass the none count:
 
 - [ ] **Step 4: Run tests**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/components/__tests__/GroceryListView.test.tsx src/components/__tests__/GroceryListView.additional.test.tsx 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/components/__tests__/GroceryListView.test.tsx src/components/__tests__/GroceryListView.additional.test.tsx 2>&1`
 
 Expected: All existing tests pass.
 
@@ -596,13 +596,13 @@ Add the "None" chip after the store chips map (inside the flex container div, af
 
 - [ ] **Step 3: Run tests**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/components/__tests__/StoreFilterBar.test.tsx src/components/__tests__/StoreFilterBar.additional.test.tsx 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run src/components/__tests__/StoreFilterBar.test.tsx src/components/__tests__/StoreFilterBar.additional.test.tsx 2>&1`
 
 Expected: All existing tests pass.
 
 - [ ] **Step 4: Run the full test suite**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && bash run-tests.sh 2>&1`
+Run: `bash run-tests.sh 2>&1`
 
 Expected: All tests pass.
 

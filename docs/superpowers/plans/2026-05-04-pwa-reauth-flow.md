@@ -44,8 +44,8 @@ Expected: build succeeds OR TypeScript reports new errors only in switch stateme
 - [ ] **Step 3: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/types.ts
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "feat: add 'auth-required' to ConnectionStatus"
+git add frontend/src/types.ts
+git commit -m "feat: add 'auth-required' to ConnectionStatus"
 ```
 
 ---
@@ -101,8 +101,8 @@ Expected: PASS for the new `AuthError class` block. Other existing tests should 
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/api/client.ts frontend/src/api/__tests__/client.test.ts
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "feat: add AuthError class to api/client"
+git add frontend/src/api/client.ts frontend/src/api/__tests__/client.test.ts
+git commit -m "feat: add AuthError class to api/client"
 ```
 
 ---
@@ -332,8 +332,8 @@ Expected: PASS for all tests in `client.test.ts`.
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/api/client.ts frontend/src/api/__tests__/client.test.ts
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "feat: detect auth-required responses in fetchAPI"
+git add frontend/src/api/client.ts frontend/src/api/__tests__/client.test.ts
+git commit -m "feat: detect auth-required responses in fetchAPI"
 ```
 
 ---
@@ -421,8 +421,8 @@ Expected: PASS for the new test. The pre-existing tests should still pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/hooks/useOnlineStatus.ts frontend/src/hooks/__tests__/useOnlineStatus.test.ts
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "feat: detect HTML responses in healthFetch"
+git add frontend/src/hooks/useOnlineStatus.ts frontend/src/hooks/__tests__/useOnlineStatus.test.ts
+git commit -m "feat: detect HTML responses in healthFetch"
 ```
 
 ---
@@ -769,8 +769,8 @@ Add the import to the test file as well. Re-run the test command and confirm PAS
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/hooks/useSync.ts frontend/src/hooks/__tests__/useSync.test.ts
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "feat: pause useSync and refresh createdAt on auth-required"
+git add frontend/src/hooks/useSync.ts frontend/src/hooks/__tests__/useSync.test.ts
+git commit -m "feat: pause useSync and refresh createdAt on auth-required"
 ```
 
 ---
@@ -923,8 +923,8 @@ Expected: PASS for the new test. Pre-existing tests should still pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/hooks/useRealtime.ts frontend/src/hooks/__tests__/useRealtime.test.ts
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "feat: pause useRealtime EventSource on auth-required"
+git add frontend/src/hooks/useRealtime.ts frontend/src/hooks/__tests__/useRealtime.test.ts
+git commit -m "feat: pause useRealtime EventSource on auth-required"
 ```
 
 ---
@@ -1064,8 +1064,8 @@ Expected: PASS for all four tests.
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/components/ReAuthModal.tsx frontend/src/components/__tests__/ReAuthModal.test.tsx
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "feat: add ReAuthModal component"
+git add frontend/src/components/ReAuthModal.tsx frontend/src/components/__tests__/ReAuthModal.test.tsx
+git commit -m "feat: add ReAuthModal component"
 ```
 
 ---
@@ -1189,13 +1189,13 @@ Expected: All tests pass.
 Run a quick sanity check via grep:
 
 ```bash
-grep -n "auth-unauthorized" /Users/evan.callia/Desktop/meal-planner/frontend/src/
+grep -n "auth-unauthorized" frontend/src/
 ```
 
 Expected: no results in `src/` (the event is fully removed). If any references remain, they need to be migrated to `auth-required` or deleted.
 
 ```bash
-grep -rn "auth-unauthorized" /Users/evan.callia/Desktop/meal-planner/frontend/src/
+grep -rn "auth-unauthorized" frontend/src/
 ```
 
 Expected: empty.
@@ -1203,8 +1203,8 @@ Expected: empty.
 - [ ] **Step 8: Commit**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner add frontend/src/App.tsx frontend/src/hooks/useSync.ts frontend/src/components/StatusBar.tsx frontend/src/hooks/__tests__/useSync.test.ts
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "feat: render ReAuthModal on auth-required, remove destructive 401 handler"
+git add frontend/src/App.tsx frontend/src/hooks/useSync.ts frontend/src/components/StatusBar.tsx frontend/src/hooks/__tests__/useSync.test.ts
+git commit -m "feat: render ReAuthModal on auth-required, remove destructive 401 handler"
 ```
 
 ---
@@ -1227,14 +1227,14 @@ Expected: build succeeds with no TypeScript errors.
 
 - [ ] **Step 3: Run backend tests (sanity — no backend changes here, but confirm nothing accidentally landed)**
 
-Run: `bash /Users/evan.callia/Desktop/meal-planner/run-tests.sh 2>&1 | tail -40`
+Run: `bash run-tests.sh 2>&1 | tail -40`
 
 Expected: passes. If it fails for unrelated reasons, ignore.
 
 - [ ] **Step 4: Manual smoke test (user-driven, optional but recommended)**
 
 The author should:
-1. Restart the Docker dev environment: `docker-compose -f /Users/evan.callia/Desktop/meal-planner/docker-compose.yml up -d --build`
+1. Restart the Docker dev environment: `docker-compose -f docker-compose.yml up -d --build`
 2. Open the app, sign in via dev-login (`/api/auth/dev-login`).
 3. Open dev tools → Application → Cookies → delete the session cookie.
 4. Make a change (e.g., add a grocery item). Confirm the modal appears within ~5 seconds and the item shows as queued (not synced).
@@ -1249,16 +1249,16 @@ If any of the manual steps fail, file the gap as a follow-up.
 If Steps 1-3 pass cleanly, no commit is needed. Otherwise, commit any small fixes:
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner status
+git status
 # inspect, stage relevant files
-git -C /Users/evan.callia/Desktop/meal-planner commit -m "fix: <whatever was needed>"
+git commit -m "fix: <whatever was needed>"
 ```
 
 - [ ] **Step 6: Push the branch and open a PR**
 
 ```bash
-git -C /Users/evan.callia/Desktop/meal-planner push -u origin pwa-reauth-flow
-gh -R "$(cd /Users/evan.callia/Desktop/meal-planner && gh repo view --json nameWithOwner -q .nameWithOwner)" pr create --title "PWA re-auth flow with offline-queue preservation" --body "$(cat <<'EOF'
+git push -u origin pwa-reauth-flow
+gh -R "$(gh repo view --json nameWithOwner -q .nameWithOwner)" pr create --title "PWA re-auth flow with offline-queue preservation" --body "$(cat <<'EOF'
 ## Summary
 - Adds `'auth-required'` ConnectionStatus state and detection for both authentik session expiry and Cloudflare challenges
 - New blocking ReAuthModal preserves the offline queue across the sign-in flow

@@ -1,12 +1,13 @@
 # Meal Planner — Claude Instructions
 
 ## Where development happens
-**Dev work belongs in the VM worktree.** Everything that matters runs in **homelab-vm** (Debian arm64, 192.168.68.88): the dev stack, prod, Docker, and the worktrees under `~/orca/workspaces/`. Orca normally connects over SSH, so a session's shell is already there — but confirm it rather than assume it.
+Deployment-specific notes (hosts, hostnames, where prod runs, machine setup) live outside this repo and are imported here when present:
 
-- **Check the host before editing anything** (`hostname`). The Mac mini carries a full mirror — base clone at `~/projects/meal-planner`, Orca worktrees beside it, `node_modules`, Go — so edits, `npm run test:run` and `npm run build` all *appear* to work there. What it lacks is a reachable Docker daemon (`docker` points at an OrbStack socket that is usually not running), which means the one step every change needs — verifying it in the running app — can't happen, and the VM goes on serving the old code while the tests look green.
-- **If a session does land on the Mac**: commit and push from there, then on the VM, in the matching worktree, `git pull --ff-only` and `docker compose up -d --build`. That is the whole recovery — don't try to deploy from the Mac. (SSH out of the Bash sandbox is blocked, so that last step needs an unsandboxed command.)
-- `~/projects/meal-planner` is the base checkout; Orca worktrees (under `~/orca/workspaces/`) are for development. No checkout needs to be parked on `main` when you're done with it: nothing served from a checkout here is a production deploy (prod runs from a published image, not from any checkout), so leaving one sitting on a dev branch is fine.
-- The same Docker host also runs **prod** (`meal-planner` container). Never touch it; the dev stack below is separate.
+@~/.claude/meal-planner-local.md
+
+This repo is public: keep hostnames, IPs, personal paths and infrastructure names out of it, and put them in that file instead.
+
+- **Prod is never touched from a checkout.** It runs from a published image; the dev stack below is separate.
 - Toolchain: Go in `/usr/local/go/bin` (official tarball; update by reinstalling it), Node/npm from Debian apt.
 
 ```bash
@@ -45,10 +46,10 @@ Every change gets verified in the running app, not just in tests. Rebuild and re
 
 ```bash
 docker compose up -d --build                                  # ~1-2 min
-curl -s https://meal-planner-dev.evancallia.com/api/health     # -> {"status":"ok"}
+curl -s "$FRONTEND_URL/api/health"                           # -> {"status":"ok"}
 ```
 
-`COMPOSE_FILE` in `.env` chains `docker-compose-dev.yml` + `docker-compose-dev.override.yml`, so plain `docker compose` needs no `-f` flags. Traefik serves it at **https://meal-planner-dev.evancallia.com** (the `.override.yml` adds the `proxy`/`external` networks and the routing labels). Prod is a separate stack (project `mealplanner`, container `meal-planner`, `meal-planner.evancallia.com`, its own `shared-postgres`) and is never touched by this.
+`COMPOSE_FILE` in `.env` chains `docker-compose-dev.yml` + `docker-compose-dev.override.yml`, so plain `docker compose` needs no `-f` flags. The `.override.yml` adds the reverse-proxy networks and routing labels for the dev hostname. Prod is a separate stack and is never touched by this.
 
 **First run in a fresh worktree** — both files are gitignored, so a new worktree has neither:
 ```bash
@@ -76,14 +77,13 @@ docker compose down        # NEVER -v
 `down` removes the containers and network but keeps every volume. **`-v` would delete the dev database** — and with the external-volume block above, that's the shared `meal-planner_postgres_data` every worktree uses, not a throwaway. If the worktree also minted its own empty `<dir>_postgres_data` before you fixed the mapping, remove just that one (`docker volume rm <dir>_postgres_data`) after confirming it's the empty one — `docker ps -a --filter volume=<name>` should list no containers. Then optionally `git worktree remove <path>`, which also deletes the `.env` and override copied above.
 
 ## Dev Deployment
-- **NEVER run against prod.** The `meal-planner` container (Traefik host `meal-planner.evancallia.com`) and `shared-postgres` are production; the dev stack above is entirely separate and brings up its own database
+- **NEVER run against prod.** The dev stack above is entirely separate and brings up its own database
 - Bring it up with `docker compose up -d --build` — `.env` sets `COMPOSE_FILE=docker-compose-dev.yml:docker-compose-dev.override.yml`, so plain `docker compose` chains both files automatically; no `-f` flags needed
-- `docker-compose-dev.override.yml` is **gitignored and deployment-specific** (matched by `docker-compose*.override.yml` in `.gitignore`). It puts the app on the external `proxy`/`external` networks and adds the Traefik labels routing `meal-planner-dev.evancallia.com` over `websecure` with the `le-dns` cert resolver. It lives in the main worktree; copy it into a new worktree to bring the dev stack up there (see "First run in a fresh worktree" above)
-- Because it's served over real TLS at that hostname, `SECURE_COOKIES=true` and the real Authelia OIDC both work unchanged — no tunnel or password-auth workarounds needed. `FRONTEND_URL` and `OIDC_REDIRECT_URI` in `.env` already point there
-- `/api/auth/dev-login` is registered ONLY when OIDC is unset AND `FRONTEND_URL` is localhost (see Preview / Local Dev Auth below), so it's unavailable on the dev stack — sign in through Authelia
+- `docker-compose-dev.override.yml` is **gitignored and deployment-specific** (matched by `docker-compose*.override.yml` in `.gitignore`). It puts the app on the reverse proxy's networks and adds the routing labels for the dev hostname. It lives in the main worktree; copy it into a new worktree to bring the dev stack up there (see "First run in a fresh worktree" above)
+- Because it's served over real TLS at that hostname, `SECURE_COOKIES=true` and the real OIDC provider both work unchanged — no tunnel or password-auth workarounds needed. `FRONTEND_URL` and `OIDC_REDIRECT_URI` in `.env` already point there
+- `/api/auth/dev-login` is registered ONLY when OIDC is unset AND `FRONTEND_URL` is localhost (see Preview / Local Dev Auth below), so it's unavailable on the dev stack — sign in through the OIDC provider
 - **`COMPOSE_PROJECT_NAME=meal-planner` must be set in `.env`** so every worktree attaches the SAME dev containers and volume (`meal-planner_postgres_data`) as the main checkout. Without it, compose derives the project name from the directory instead, and a worktree comes up **healthy against a brand-new empty database** — which reads as data loss and is easy to misdiagnose as a legitimate first-run import
-- Prod isolation is a separate, unaffected concern: prod is the `meal-planner` container behind `meal-planner.evancallia.com` plus `shared-postgres`, which the dev stack never touches regardless of compose project name
-- Only one dev stack can hold the `meal-planner-dev` Traefik router or host port 5432 at a time
+- Only one dev stack can hold the dev router or host port 5432 at a time
 
 ## Releasing
 Every step, in order. A release is not done until the GitHub Release exists and its image is published.

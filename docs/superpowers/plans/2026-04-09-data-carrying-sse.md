@@ -1537,7 +1537,7 @@ it('applies deleted idea from SSE', async () => { ... });
 
 - [ ] **Step 6: Run frontend tests**
 
-Run: `npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `npm run test:run --prefix frontend 2>&1`
 Expected: All tests pass.
 
 - [ ] **Step 7: Commit**
@@ -1553,17 +1553,17 @@ git commit -m "test: add SSE apply logic tests for all hooks"
 
 - [ ] **Step 1: Run all backend tests**
 
-Run: `/Users/evan.callia/Desktop/meal-planner/.venv/bin/python -m pytest /Users/evan.callia/Desktop/meal-planner/backend/tests/ -v 2>&1`
+Run: `.venv/bin/python -m pytest backend/tests/ -v 2>&1`
 Expected: All tests pass.
 
 - [ ] **Step 2: Run all frontend tests**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run --prefix frontend 2>&1`
 Expected: All tests pass.
 
 - [ ] **Step 3: Run frontend build**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 Expected: Build succeeds with no TypeScript errors.
 
 - [ ] **Step 4: Fix any failures and commit**

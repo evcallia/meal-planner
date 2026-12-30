@@ -574,7 +574,7 @@ class TestGroceryStoreDefaults:
 - [ ] **Step 3: Run backend tests**
 
 ```bash
-cd /Users/evan.callia/Desktop/meal-planner/backend && .venv/bin/python -m pytest tests/ -v 2>&1
+cd backend && .venv/bin/python -m pytest tests/ -v 2>&1
 ```
 
 Expected: All tests pass, including new store tests.
@@ -980,7 +980,7 @@ if (payload.store_id !== undefined) updates.store_id = payload.store_id;
 - [ ] **Step 6: Run frontend tests**
 
 ```bash
-cd /Users/evan.callia/Desktop/meal-planner/frontend && npm run test:run 2>&1
+cd frontend && npm run test:run 2>&1
 ```
 
 Fix any failures caused by the new `store_id` field (mainly mock data missing the field).
@@ -1198,7 +1198,7 @@ Also pass these props to the checked items section at the bottom (for consistenc
 - [ ] **Step 6: Run frontend tests and fix**
 
 ```bash
-cd /Users/evan.callia/Desktop/meal-planner/frontend && npm run test:run 2>&1
+cd frontend && npm run test:run 2>&1
 ```
 
 - [ ] **Step 7: Commit**
@@ -1486,19 +1486,19 @@ git commit -m "Add sort-by-store toggle with drag-reorder support"
 - [ ] **Step 1: Run all backend tests**
 
 ```bash
-cd /Users/evan.callia/Desktop/meal-planner/backend && .venv/bin/python -m pytest tests/ -v 2>&1
+cd backend && .venv/bin/python -m pytest tests/ -v 2>&1
 ```
 
 - [ ] **Step 2: Run all frontend tests**
 
 ```bash
-cd /Users/evan.callia/Desktop/meal-planner/frontend && npm run test:run 2>&1
+cd frontend && npm run test:run 2>&1
 ```
 
 - [ ] **Step 3: Run frontend build**
 
 ```bash
-export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1
+export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1
 ```
 
 - [ ] **Step 4: Fix any failures and commit**
