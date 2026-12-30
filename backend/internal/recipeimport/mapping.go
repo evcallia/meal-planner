@@ -9,10 +9,18 @@ import (
 type MealieRecipe struct {
 	Name, OrgURL, Source, Description, Notes      string
 	RecipeYield, PrepTime, PerformTime, TotalTime string
-	Ingredients                                   []string
+	Ingredients                                   []MealieIngredient
 	Steps                                         []string
 	Categories                                    []string
 	Tags                                          []string
+}
+
+// MealieIngredient is one parsed ingredient line. Food, Unit and Label are
+// names the client resolves to Mealie objects; an empty Food is a note-only line.
+type MealieIngredient struct {
+	Title, OriginalText     string
+	Quantity                float64
+	Unit, Food, Label, Note string
 }
 
 var mixedNumberRe = regexp.MustCompile(`\b([1-9])([1-9])/([2-8])\b`)
@@ -61,19 +69,10 @@ func ToMealie(r RecipeResult, book string) MealieRecipe {
 		m.Source = book + ", pg. " + page
 	}
 
-	for _, ing := range r.Ingredients {
-		text := strings.TrimSpace(ing.Text)
-		if text == "" {
-			continue
-		}
-		if ing.Kind == "header" {
-			text = strings.ToUpper(text)
-		}
-		m.Ingredients = append(m.Ingredients, text)
-	}
-
-	if s := ingredientStep(r.IngredientLines); s != "" {
-		m.Steps = append(m.Steps, s)
+	if len(r.IngredientLines) > 0 {
+		m.Ingredients, m.Steps = legacyIngredients(r)
+	} else {
+		m.Ingredients = parsedIngredients(r.Ingredients)
 	}
 	m.Steps = append(m.Steps, r.Steps...)
 
@@ -82,6 +81,103 @@ func ToMealie(r RecipeResult, book string) MealieRecipe {
 		m.Tags = append(m.Tags, "incomplete")
 	}
 	return m
+}
+
+func trimmed(p *string) string { return strings.TrimSpace(deref(p)) }
+
+// parsedIngredients turns each header into the Title of the next item.
+func parsedIngredients(in []Ingredient) []MealieIngredient {
+	var out []MealieIngredient
+	title := ""
+	for _, ing := range in {
+		text := strings.TrimSpace(FixMixedNumbers(ing.Text))
+		if ing.Kind == "header" {
+			title = text
+			continue
+		}
+		food := CanonicalFood(trimmed(ing.Food))
+		note := trimmed(ing.Note)
+		if food == "" && note == "" {
+			note = text
+		}
+		if food == "" && note == "" {
+			continue
+		}
+		mi := MealieIngredient{
+			Title: title, OriginalText: text, Unit: trimmed(ing.Unit), Food: food,
+			Label: trimmed(ing.Label), Note: TrimFoodFromNote(food, note),
+		}
+		if ing.Quantity != nil && *ing.Quantity > 0 {
+			mi.Quantity = *ing.Quantity
+		}
+		out = append(out, mi)
+		title = ""
+	}
+	return out
+}
+
+// legacyIngredients maps a result from before ingredients were parsed:
+// names as note-only lines, the printed list as step 1.
+func legacyIngredients(r RecipeResult) ([]MealieIngredient, []string) {
+	var ings []MealieIngredient
+	for _, ing := range r.Ingredients {
+		text := strings.TrimSpace(ing.Text)
+		if text == "" {
+			continue
+		}
+		if ing.Kind == "header" {
+			text = strings.ToUpper(text)
+		}
+		ings = append(ings, MealieIngredient{Note: text})
+	}
+	var steps []string
+	if s := ingredientStep(r.IngredientLines); s != "" {
+		steps = append(steps, s)
+	}
+	return ings, steps
+}
+
+var (
+	saltRe   = regexp.MustCompile(`(?i)^(?:(?:kosher|sea|flaky|fine|coarse|table)\s+)*(?:sea\s+)?salt$`)
+	pepperRe = regexp.MustCompile(`(?i)^(?:(?:freshly|fresh|cracked|ground|black)\s+)*pepper$`)
+)
+
+// CanonicalFood folds every plain salt into Salt and plain pepper into Black Pepper.
+func CanonicalFood(food string) string {
+	switch {
+	case saltRe.MatchString(food):
+		return "Salt"
+	case pepperRe.MatchString(food):
+		return "Black Pepper"
+	}
+	return food
+}
+
+var (
+	parenRe = regexp.MustCompile(`\([^)]*\)`)
+	spaceRe = regexp.MustCompile(`\s{2,}`)
+	commaRe = regexp.MustCompile(`(\s*,\s*){2,}`)
+	edgeRe  = regexp.MustCompile(`^[\s,;:-]+|[\s,;:-]+$`)
+)
+
+// TrimFoodFromNote removes the food's name from its note. A note naming
+// alternatives ("or") is kept whole, and so is a name inside parentheses.
+func TrimFoodFromNote(food, note string) string {
+	if food == "" || note == "" || strings.Contains(" "+strings.ToLower(parenRe.ReplaceAllString(note, ""))+" ", " or ") {
+		return note
+	}
+	re := regexp.MustCompile(`(?i)(^|[^\w-])` + regexp.QuoteMeta(food) + `(?:e?s)?($|[^\w-])`)
+	loc := re.FindStringSubmatchIndex(note)
+	if loc == nil || strings.Count(note[:loc[0]], "(") > strings.Count(note[:loc[0]], ")") {
+		return note
+	}
+	out := note[:loc[3]] + " " + note[loc[4]:]
+	if food == "Salt" {
+		out = regexp.MustCompile(`(?i)\b(kosher|sea)\b`).ReplaceAllString(out, "")
+	}
+	out = commaRe.ReplaceAllString(spaceRe.ReplaceAllString(out, " "), ", ")
+	out = strings.ReplaceAll(strings.ReplaceAll(out, "( ", "("), " ,", ",")
+	return edgeRe.ReplaceAllString(out, "")
 }
 
 // ingredientStep renders the printed lines as Markdown: "- " items, each

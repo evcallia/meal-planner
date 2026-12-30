@@ -7,17 +7,17 @@ import (
 
 func sp(s string) *string { return &s }
 
-func TestHeadersBecomeCapsNotes(t *testing.T) {
-	r := RecipeResult{Ingredients: []Ingredient{
+func TestLegacyHeadersBecomeCapsNotes(t *testing.T) {
+	r := RecipeResult{IngredientLines: []Ingredient{item("x")}, Ingredients: []Ingredient{
 		{Kind: "header", Text: " sauce "},
 		{Kind: "item", Text: "  1 cup milk "},
 		{Kind: "item", Text: "   "},
 		{Kind: "header", Text: ""},
 	}}
 	got := ToMealie(r, "").Ingredients
-	want := []string{"SAUCE", "1 cup milk"}
+	want := []MealieIngredient{{Note: "SAUCE"}, {Note: "1 cup milk"}}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %q want %q", got, want)
+		t.Fatalf("got %+v want %+v", got, want)
 	}
 }
 
@@ -44,7 +44,7 @@ func TestStepOneSectionsSeparatedByBlankLine(t *testing.T) {
 	}
 }
 
-func TestStepOneOmittedWithoutLines(t *testing.T) {
+func TestNoStepOneForParsedIngredients(t *testing.T) {
 	r := RecipeResult{Steps: []string{"Mix"}}
 	if got := ToMealie(r, "").Steps; !reflect.DeepEqual(got, []string{"Mix"}) {
 		t.Fatalf("got %q", got)
@@ -133,5 +133,82 @@ func TestScalarFields(t *testing.T) {
 	e := ToMealie(RecipeResult{}, "")
 	if e.RecipeYield != "" || e.Notes != "" || e.Description != "" {
 		t.Fatalf("nil fields not empty: %+v", e)
+	}
+}
+
+func fp(f float64) *float64 { return &f }
+
+func parsed(text string, q *float64, unit, food, note string) Ingredient {
+	ing := Ingredient{Kind: "item", Text: text, Quantity: q}
+	for _, p := range []struct {
+		dst **string
+		v   string
+	}{{&ing.Unit, unit}, {&ing.Food, food}, {&ing.Note, note}} {
+		if p.v != "" {
+			*p.dst = sp(p.v)
+		}
+	}
+	return ing
+}
+
+func TestParsedIngredientsCarryHeadersAsTitles(t *testing.T) {
+	r := RecipeResult{Ingredients: []Ingredient{
+		header("Sauce"),
+		parsed("2 tbs honey", fp(2), "Tablespoon", "Honey", ""),
+		parsed("11/2 lb chicken", fp(1.5), "Pound", "Chicken", "thighs"),
+		parsed("Serve with rice", nil, "", "", ""),
+	}}
+	r.Ingredients[1].Label = sp("Condiments, Sauces & Spices")
+	got := ToMealie(r, "")
+	want := []MealieIngredient{
+		{Title: "Sauce", OriginalText: "2 tbs honey", Quantity: 2, Unit: "Tablespoon", Food: "Honey", Label: "Condiments, Sauces & Spices"},
+		{OriginalText: "1 1/2 lb chicken", Quantity: 1.5, Unit: "Pound", Food: "Chicken", Note: "thighs"},
+		{OriginalText: "Serve with rice", Note: "Serve with rice"},
+	}
+	if !reflect.DeepEqual(got.Ingredients, want) {
+		t.Fatalf("got %+v", got.Ingredients)
+	}
+	if len(got.Steps) != 0 {
+		t.Fatalf("steps %q", got.Steps)
+	}
+}
+
+func TestCanonicalFood(t *testing.T) {
+	cases := map[string]string{
+		"Kosher Salt": "Salt", "Flaky Sea Salt": "Salt", "Sea Salt": "Salt", "Salt": "Salt",
+		"Pepper": "Black Pepper", "Freshly Ground Pepper": "Black Pepper", "Black Pepper": "Black Pepper",
+		"Garlic Salt": "Garlic Salt", "Red Pepper": "Red Pepper", "Salted Butter": "Salted Butter",
+	}
+	for in, want := range cases {
+		if got := CanonicalFood(in); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
+	}
+}
+
+func TestTrimFoodFromNote(t *testing.T) {
+	cases := []struct{ food, note, want string }{
+		{"Basil", "basil leaves, more for garnish", "leaves, more for garnish"},
+		{"Basil", "freshly chopped basil", "freshly chopped"},
+		{"Apple", "apples, sliced", "sliced"},
+		{"Salt", "kosher salt, to taste", "to taste"},
+		{"Honey", "sugar, honey or maple syrup", "sugar, honey or maple syrup"},
+		{"Vanilla", "(if not using vanilla protein)", "(if not using vanilla protein)"},
+		{"Garlic", "minced", "minced"},
+		{"Lime", "lime", ""},
+		{"Pea", "peanut", "peanut"},
+	}
+	for _, c := range cases {
+		if got := TrimFoodFromNote(c.food, c.note); got != c.want {
+			t.Errorf("(%q,%q): got %q want %q", c.food, c.note, got, c.want)
+		}
+	}
+}
+
+func TestParsedIngredientsApplyBackstops(t *testing.T) {
+	r := RecipeResult{Ingredients: []Ingredient{parsed("kosher salt to taste", nil, "", "Kosher Salt", "kosher salt, to taste")}}
+	got := ToMealie(r, "").Ingredients[0]
+	if got.Food != "Salt" || got.Note != "to taste" {
+		t.Fatalf("got %+v", got)
 	}
 }

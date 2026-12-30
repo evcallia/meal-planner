@@ -46,7 +46,11 @@ var (
 // suffix is accepted everywhere.
 type Store struct{ Root string }
 
-type JobMeta struct{ UserSub, Book string }
+// JobMeta is what the uploader supplies; Catalog goes into the request only.
+type JobMeta struct {
+	UserSub, Book string
+	Catalog       Catalog
+}
 
 type Job struct {
 	ID        string
@@ -203,7 +207,7 @@ func (s Store) openCreated() (*os.Root, error) {
 // Enqueue assembles the job under tmp/ and renames it into queue/; the rename
 // is the moment the runner can see it.
 func (s Store) Enqueue(meta JobMeta, images [][]byte) (string, error) {
-	req, err := BuildRequest(images)
+	req, err := BuildRequest(images, meta.Catalog)
 	if err != nil {
 		return "", err
 	}
@@ -242,7 +246,7 @@ func (s Store) Enqueue(meta JobMeta, images [][]byte) (string, error) {
 	if err != nil {
 		return fail(err)
 	}
-	files := map[string][]byte{"request.jsonl": req, "schema.json": Schema(), "job.json": jf}
+	files := map[string][]byte{"request.jsonl": req, "schema.json": Schema(meta.Catalog.Labels), "job.json": jf}
 	for i, img := range images {
 		files[strconv.Itoa(i+1)+".jpg"] = img
 	}

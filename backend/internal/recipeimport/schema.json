@@ -9,7 +9,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "page", "servings", "prep_time", "cook_time", "total_time", "description", "ingredient_lines", "ingredients", "steps", "dish_photo", "categories", "tags", "incomplete", "notes"],
+        "required": ["name", "page", "servings", "prep_time", "cook_time", "total_time", "description", "ingredients", "steps", "dish_photo", "categories", "tags", "incomplete", "notes"],
         "properties": {
           "name": {"type": "string"},
           "page": {"type": ["string", "null"]},
@@ -18,27 +18,20 @@
           "cook_time": {"type": ["string", "null"]},
           "total_time": {"type": ["string", "null"]},
           "description": {"type": ["string", "null"]},
-          "ingredient_lines": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["kind", "text"],
-              "properties": {
-                "kind": {"type": "string", "enum": ["header", "item"]},
-                "text": {"type": "string"}
-              }
-            }
-          },
           "ingredients": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["kind", "text"],
+              "required": ["kind", "text", "quantity", "unit", "food", "note", "label"],
               "properties": {
                 "kind": {"type": "string", "enum": ["header", "item"]},
-                "text": {"type": "string"}
+                "text": {"type": "string"},
+                "quantity": {"type": ["number", "null"]},
+                "unit": {"type": ["string", "null"], "maxLength": 40},
+                "food": {"type": ["string", "null"], "maxLength": 80},
+                "note": {"type": ["string", "null"]},
+                "label": {"type": ["string", "null"]}
               }
             }
           },

@@ -9,11 +9,10 @@
       "cook_time": "25 minutes",
       "total_time": "35 minutes",
       "description": null,
-      "ingredient_lines": [{"kind": "header", "text": "For the sauce"}, {"kind": "item", "text": "2 tbs honey"}, {"kind": "item", "text": "1 1/2 lb chicken thighs"}],
       "ingredients": [
-        {"kind": "header", "text": "SAUCE"},
-        {"kind": "item", "text": "Honey"},
-        {"kind": "item", "text": "Chicken Thighs"}
+        {"kind": "header", "text": "For the sauce", "quantity": null, "unit": null, "food": null, "note": null, "label": null},
+        {"kind": "item", "text": "2 tbs honey", "quantity": 2, "unit": "Tablespoon", "food": "Honey", "note": null, "label": "Condiments, Sauces & Spices"},
+        {"kind": "item", "text": "1 1/2 lb chicken thighs", "quantity": 1.5, "unit": "Pound", "food": "Chicken Thighs", "note": null, "label": "Meat"}
       ],
       "steps": ["Whisk the sauce.", "Bake until done."],
       "dish_photo": {"page": 1, "box": [0.1, 0.2, 0.9, 0.7]},

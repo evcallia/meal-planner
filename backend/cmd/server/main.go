@@ -224,6 +224,7 @@ func main() {
 			log.Printf("recipe import: cannot prepare %s: %v; feature disabled", settings.RecipeImportDir, err)
 		} else {
 			application.RecipeImports = &riStore
+			application.ImportCatalog = mealieClient.Catalog
 			application.MealiePublicURL = settings.MealiePublicURL
 			riProc := &processor.Processor{
 				Store:          recipeimport.Store{Root: settings.RecipeImportDir},
