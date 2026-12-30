@@ -2,6 +2,7 @@ package mealie
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -39,8 +40,9 @@ func (r *RecipeRef) key() string {
 
 // Food is a parsed ingredient's food; Label is its shopping category, if set.
 type Food struct {
-	Name  string `json:"name"`
-	Label *Label `json:"label"`
+	Name       string `json:"name"`
+	PluralName string `json:"pluralName"`
+	Label      *Label `json:"label"`
 }
 
 // Unit is a parsed ingredient's unit.
@@ -72,6 +74,8 @@ type Line struct {
 	Quantity int
 	Detail   string
 	Header   string
+	// Plural is the food's plural name, for showing a count above one.
+	Plural string
 }
 
 // IngredientLines turns Mealie ingredients into lines. A parsed ingredient
@@ -97,7 +101,14 @@ func IngredientLines(ings []RawIngredient) []Line {
 		}
 		if ing.Food != nil && strings.TrimSpace(ing.Food.Name) != "" {
 			l := Line{Text: titleCase(ing.Food.Name), Quantity: itemCount(ing)}
-			if d := strings.TrimSpace(ing.Display); !strings.EqualFold(d, l.Text) {
+			if p := titleCase(strings.TrimSpace(ing.Food.PluralName)); p != "" && !strings.EqualFold(p, l.Text) {
+				l.Plural = p
+			}
+			// A bare food line's Display is just its plural name ("Avocados"), so it adds nothing.
+			bare := (ing.Quantity == nil || *ing.Quantity == 0) && ing.Unit == nil && strings.TrimSpace(ing.Note) == ""
+			d := strings.TrimSpace(ing.Display)
+			if !bare && !strings.EqualFold(d, l.Text) && !strings.EqualFold(d, l.Plural) &&
+				!strings.EqualFold(d, strconv.Itoa(l.Quantity)+" "+l.Plural) {
 				l.Detail = d
 			}
 			if ing.Food.Label != nil {

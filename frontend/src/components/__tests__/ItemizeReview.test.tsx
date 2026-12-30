@@ -13,6 +13,10 @@ vi.mock('../../api/client', async (orig) => ({
 vi.mock('../../hooks/useOnlineStatus', () => ({
   useOnlineStatus: () => online,
 }))
+const mockScroll = vi.fn()
+vi.mock('../../hooks/useScrollIntoViewOnEdit', () => ({
+  useScrollIntoViewOnEdit: (ref: { current: HTMLElement | null }, active: boolean) => mockScroll(ref.current, active),
+}))
 
 import { ItemizeReview, type ItemizeSelection } from '../ItemizeReview'
 import { ApiError } from '../../api/client'
@@ -48,8 +52,8 @@ beforeEach(() => {
 describe('ItemizeReview', () => {
   it('shows one section per selection, even for the same recipe twice', async () => {
     renderReview([tacosMon, tacosWed, curry])
-    await waitFor(() => expect(screen.getAllByDisplayValue('Tortillas')).toHaveLength(2))
-    await screen.findByDisplayValue('Rice')
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Edit Tortillas' })).toHaveLength(2))
+    await screen.findByRole('button', { name: 'Edit Rice' })
     expect(screen.getAllByRole('region')).toHaveLength(3)
     expect(mockIngredients).toHaveBeenCalledTimes(3)
     expect(screen.getByRole('button', { name: 'Add 8 items' })).toBeEnabled()
@@ -62,7 +66,7 @@ describe('ItemizeReview', () => {
     })
     const { onDone } = renderReview([tacosMon, curry])
     const retry = await screen.findByRole('button', { name: 'Retry' })
-    await screen.findByDisplayValue('Tortillas')
+    await screen.findByRole('button', { name: 'Edit Tortillas' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
     await waitFor(() => expect(onDone).toHaveBeenCalled())
@@ -79,7 +83,7 @@ describe('ItemizeReview', () => {
     })
     renderReview([tacosMon, curry])
     expect(await screen.findByText('No longer in Mealie')).toBeInTheDocument()
-    await screen.findByDisplayValue('Tortillas')
+    await screen.findByRole('button', { name: 'Edit Tortillas' })
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Add 3 items' })).toBeEnabled()
   })
@@ -88,13 +92,14 @@ describe('ItemizeReview', () => {
     mockIngredients.mockRejectedValueOnce(new Error('502'))
     renderReview([curry])
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
-    expect(await screen.findByDisplayValue('Rice')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Edit Rice' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
   it('sends the edited text', async () => {
     renderReview([tacosMon])
-    fireEvent.change(await screen.findByDisplayValue('Red pepper'), { target: { value: 'Green pepper' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Red pepper' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ingredient' }), { target: { value: 'Green pepper' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
     await waitFor(() => expect(mockItemize).toHaveBeenCalled())
     expect(sentBody().items).toContainEqual(tacos('Green pepper'))
@@ -104,7 +109,8 @@ describe('ItemizeReview', () => {
   it("sends each line's Mealie label as its category, kept through an edit", async () => {
     mockIngredients.mockResolvedValue({ lines: ['1 onion', '2 eggs', 'Salt'], labels: ['Produce', '', ''] })
     renderReview([tacosMon])
-    fireEvent.change(await screen.findByDisplayValue('1 onion'), { target: { value: 'Red onion' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit 1 onion' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ingredient' }), { target: { value: 'Red onion' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
     await waitFor(() => expect(mockItemize).toHaveBeenCalled())
     expect(sentBody().items).toEqual([{ ...tacos('Red onion'), category: 'Produce' }, tacos('2 eggs'), tacos('Salt')])
@@ -113,9 +119,9 @@ describe('ItemizeReview', () => {
   it('shows the measured text under a parsed line and sends only the name', async () => {
     mockIngredients.mockResolvedValue({ lines: ['Flour', 'Salt'], details: ['2 cups flour, sifted', ''] })
     renderReview([tacosMon])
-    const flour = await screen.findByDisplayValue('Flour')
+    const flour = await screen.findByRole('button', { name: 'Edit Flour' })
     expect(within(flour.closest('li')!).getByText('2 cups flour, sifted')).toBeInTheDocument()
-    expect(within(screen.getByDisplayValue('Salt').closest('li')!).queryByText(/./, { selector: 'p' })).toBeNull()
+    expect(within(screen.getByRole('button', { name: 'Edit Salt' }).closest('li')!).queryByText(/./, { selector: 'p' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
     await waitFor(() => expect(mockItemize).toHaveBeenCalled())
     expect(sentBody().items).toEqual([tacos('Flour'), tacos('Salt')])
@@ -127,7 +133,7 @@ describe('ItemizeReview', () => {
       subrecipes: [{ id: 'd1', name: 'Dressing', lines: ['Oil'], headers: ['Sauce'] }],
     })
     renderReview([tacosMon])
-    const flour = await screen.findByDisplayValue('Flour')
+    const flour = await screen.findByRole('button', { name: 'Edit Flour' })
     expect(within(flour.closest('li')!).getByText('CRUMB TOPPING')).toBeInTheDocument()
     expect(within(screen.getByRole('group', { name: 'Dressing' })).getByText('Sauce')).toBeInTheDocument()
     expect(screen.getAllByText(/CRUMB TOPPING|Sauce/)).toHaveLength(2)
@@ -142,10 +148,10 @@ describe('ItemizeReview', () => {
       subrecipes: [{ id: 'd1', name: 'Dressing', lines: ['Oil'] }],
     })
     renderReview([tacosMon])
-    await screen.findByDisplayValue('Flour')
+    await screen.findByRole('button', { name: 'Edit Flour' })
     fireEvent.click(screen.getByRole('button', { name: 'Unselect all in Tacos' }))
     expect(screen.getByRole('button', { name: 'Add 1 item' })).toBeEnabled()
-    fireEvent.click(within(screen.getByDisplayValue('Sugar').closest('li')!).getByRole('checkbox', { name: 'Include' }))
+    fireEvent.click(within(screen.getByRole('button', { name: 'Edit Sugar' }).closest('li')!).getByRole('checkbox', { name: 'Include' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
     await waitFor(() => expect(mockItemize).toHaveBeenCalled())
     expect(sentBody().items.map(i => i.name)).toEqual(['Sugar', 'Oil'])
@@ -154,72 +160,102 @@ describe('ItemizeReview', () => {
     expect(screen.getByRole('button', { name: 'Add 3 items' })).toBeInTheDocument()
   })
 
-  describe('counts from parsed lines', () => {
-    it('shows an editable quantity only on lines Mealie gave a count', async () => {
-      mockIngredients.mockResolvedValue({ lines: ['Apples', 'Flour', '2 lbs beef'], quantities: [2, 0, 0] })
+  describe('counts', () => {
+    const edit = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Edit ${name}` }))
+    const plus = () => fireEvent.click(screen.getByRole('button', { name: 'Increase quantity' }))
+    const minus = () => fireEvent.click(screen.getByRole('button', { name: 'Decrease quantity' }))
+    const done = () => fireEvent.keyDown(screen.getByRole('textbox', { name: 'Ingredient' }), { key: 'Enter' })
+
+    it('shows a count above one before the name, and no number boxes', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Apples', 'Flour'], quantities: [2, 0] })
       renderReview([tacosMon])
-      await screen.findByDisplayValue('Apples')
-      const qtys = screen.getAllByRole('textbox', { name: 'Quantity' })
-      expect(qtys).toHaveLength(1)
-      expect(qtys[0]).toHaveValue('2')
-      expect(within(qtys[0].closest('li')!).getByDisplayValue('Apples')).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Edit Apples' })).toHaveTextContent('(2) Apples')
+      expect(screen.getByRole('button', { name: 'Edit Flour' })).toHaveTextContent(/^Flour$/)
+      expect(screen.queryByRole('textbox', { name: 'Quantity' })).toBeNull()
     })
 
-    it('sends the count, edited or not, and omits it for one', async () => {
-      mockIngredients.mockResolvedValue({
-        lines: ['Apples', 'Onion', 'Tomatoes', 'Flour'], quantities: [2, 1, 2, 0], labels: ['Produce', '', '', ''],
-      })
+    it('tapping a line edits its name and count; + and − set what is sent, never below 1', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Avocado', 'Tomatoes', 'Onion'], quantities: [0, 2, 1], labels: ['Produce', '', ''] })
       renderReview([tacosMon])
-      await screen.findByDisplayValue('Apples')
-      const [, , tomatoes] = screen.getAllByRole('textbox', { name: 'Quantity' })
-      fireEvent.change(tomatoes, { target: { value: '5' } })
-      fireEvent.change(screen.getByDisplayValue('Apples'), { target: { value: 'Green apples' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Add 4 items' }))
+      await screen.findByRole('button', { name: 'Edit Avocado' })
+      edit('Avocado')
+      plus(); plus()
+      expect(screen.getByLabelText('Quantity')).toHaveTextContent('3')
+      fireEvent.change(screen.getByRole('textbox', { name: 'Ingredient' }), { target: { value: 'Hass avocado' } })
+      done()
+      expect(screen.getByRole('button', { name: 'Edit Hass avocado' })).toHaveTextContent('(3) Hass avocado')
+      edit('Tomatoes')
+      minus(); minus()
+      expect(screen.getByLabelText('Quantity')).toHaveTextContent('1')
+      done()
+      fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
       await waitFor(() => expect(mockItemize).toHaveBeenCalled())
       expect(sentBody().items).toEqual([
-        { ...tacos('Green apples'), category: 'Produce', quantity: 2 },
-        tacos('Onion'),
-        { ...tacos('Tomatoes'), quantity: 5 },
-        tacos('Flour'),
+        { ...tacos('Hass avocado'), category: 'Produce', quantity: 3 }, tacos('Tomatoes'), tacos('Onion'),
       ])
     })
 
-    it('keeps digits only and clamps past the limit in the box', async () => {
-      mockIngredients.mockResolvedValue({ lines: ['Apples', 'Pears'], quantities: [2, 2] })
+    it('keeps the row being edited in view above the keyboard', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Apples'], quantities: [2] })
       renderReview([tacosMon])
-      await screen.findByDisplayValue('Apples')
-      const [apples, pears] = screen.getAllByRole('textbox', { name: 'Quantity' })
-      fireEvent.change(apples, { target: { value: '5000' } })
-      fireEvent.change(pears, { target: { value: '3x' } })
-      expect(apples).toHaveValue('999')
-      expect(pears).toHaveValue('3')
-      fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
-      await waitFor(() => expect(mockItemize).toHaveBeenCalled())
-      expect(sentBody().items).toEqual([{ ...tacos('Apples'), quantity: 999 }, { ...tacos('Pears'), quantity: 3 }])
+      await screen.findByRole('button', { name: 'Edit Apples' })
+      expect(mockScroll).toHaveBeenLastCalledWith(null, false)
+      edit('Apples')
+      fireEvent.click(screen.getByRole('button', { name: 'Increase quantity' }))
+      const row = screen.getByRole('textbox', { name: 'Ingredient' }).parentElement
+      expect(mockScroll).toHaveBeenLastCalledWith(row, true)
     })
 
-    it('a blank or 0 count marks the box invalid and blocks Add until fixed or unticked', async () => {
-      mockIngredients.mockResolvedValue({ lines: ['Apples', 'Pears'], quantities: [2, 2] })
+    it('the ✕ button cancels the edit and puts the line back', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Apples'], quantities: [2] })
       renderReview([tacosMon])
-      await screen.findByDisplayValue('Apples')
-      const [apples, pears] = screen.getAllByRole('textbox', { name: 'Quantity' })
-      const add = () => screen.getByRole('button', { name: /^Add/ })
-      fireEvent.change(apples, { target: { value: '' } })
-      fireEvent.change(pears, { target: { value: '0' } })
-      expect(apples).toHaveAttribute('aria-invalid', 'true')
-      expect(pears).toHaveAttribute('aria-invalid', 'true')
-      expect(apples.className).toContain('border-red-500')
-      expect(add()).toBeDisabled()
+      await screen.findByRole('button', { name: 'Edit Apples' })
+      edit('Apples')
+      plus()
+      fireEvent.change(screen.getByRole('textbox', { name: 'Ingredient' }), { target: { value: 'Pears' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }))
+      expect(screen.queryByRole('textbox', { name: 'Ingredient' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Edit Apples' })).toHaveTextContent('(2) Apples')
+    })
 
-      fireEvent.change(apples, { target: { value: '4' } })
-      expect(apples).toHaveAttribute('aria-invalid', 'false')
-      expect(add()).toBeDisabled()
-      fireEvent.click(screen.getAllByRole('checkbox')[1])
-      expect(pears).toHaveAttribute('aria-invalid', 'false')
-      expect(add()).toBeEnabled()
-      fireEvent.click(add())
+    it('Escape puts the line back as it was', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Apples'], quantities: [2] })
+      renderReview([tacosMon])
+      await screen.findByRole('button', { name: 'Edit Apples' })
+      edit('Apples')
+      plus()
+      fireEvent.change(screen.getByRole('textbox', { name: 'Ingredient' }), { target: { value: 'Pears' } })
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Ingredient' }), { key: 'Escape' })
+      expect(screen.getByRole('button', { name: 'Edit Apples' })).toHaveTextContent('(2) Apples')
+    })
+
+    it('shows the plural name for a count above one, but sends the food name', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Shallot', 'Avocado'], quantities: [2, 0], plurals: ['Shallots', 'Avocados'] })
+      renderReview([tacosMon])
+      expect(await screen.findByRole('button', { name: 'Edit Shallot' })).toHaveTextContent('(2) Shallots')
+      expect(screen.getByRole('button', { name: 'Edit Avocado' })).toHaveTextContent(/^Avocado$/)
+      fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
       await waitFor(() => expect(mockItemize).toHaveBeenCalled())
-      expect(sentBody().items).toEqual([{ ...tacos('Apples'), quantity: 4 }])
+      expect(sentBody().items).toEqual([{ ...tacos('Shallot'), quantity: 2 }, tacos('Avocado')])
+    })
+
+    it('stops using the plural once the name is edited', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Shallot'], quantities: [2], plurals: ['Shallots'] })
+      renderReview([tacosMon])
+      await screen.findByRole('button', { name: 'Edit Shallot' })
+      edit('Shallot')
+      fireEvent.change(screen.getByRole('textbox', { name: 'Ingredient' }), { target: { value: 'Red onion' } })
+      done()
+      expect(screen.getByRole('button', { name: 'Edit Red onion' })).toHaveTextContent('(2) Red onion')
+    })
+
+    it('clamps a Mealie count past the limit', async () => {
+      mockIngredients.mockResolvedValue({ lines: ['Apples'], quantities: [5000] })
+      renderReview([tacosMon])
+      await screen.findByRole('button', { name: 'Edit Apples' })
+      fireEvent.click(screen.getByRole('button', { name: 'Add 1 item' }))
+      await waitFor(() => expect(mockItemize).toHaveBeenCalled())
+      expect(sentBody().items).toEqual([{ ...tacos('Apples'), quantity: 999 }])
     })
   })
 
@@ -229,7 +265,7 @@ describe('ItemizeReview', () => {
     it('over 500 lines says so and blocks Add until some are unticked', async () => {
       mockIngredients.mockResolvedValue({ lines: many(501) })
       renderReview([tacosMon])
-      await screen.findByDisplayValue('Item 500')
+      await screen.findByRole('button', { name: 'Edit Item 500' })
       expect(screen.getByRole('alert')).toHaveTextContent('Too many items — untick some, max 500')
       expect(screen.getByRole('button', { name: 'Add 501 items' })).toBeDisabled()
       fireEvent.click(screen.getAllByRole('checkbox')[0])
@@ -257,7 +293,7 @@ describe('ItemizeReview', () => {
       })
       renderReview([tacosMon])
       const group = await screen.findByRole('group', { name: 'Dressing' })
-      expect(within(group).getByRole('textbox', { name: 'Quantity' })).toHaveValue('3')
+      expect(within(group).getByRole('button', { name: 'Edit Garlic' })).toHaveTextContent('(3) Garlic')
       fireEvent.click(screen.getByRole('button', { name: 'Add 3 items' }))
       await waitFor(() => expect(mockItemize).toHaveBeenCalled())
       expect(sentBody().items).toContainEqual({ name: 'Garlic', recipe_id: 'dz', recipe_name: 'Dressing', quantity: 3 })
@@ -274,9 +310,10 @@ describe('ItemizeReview', () => {
   it('does not send unticked or emptied lines', async () => {
     renderReview([tacosMon])
     const section = screen.getByRole('region')
-    await within(section).findByDisplayValue('Tortillas')
+    await within(section).findByRole('button', { name: 'Edit Tortillas' })
     fireEvent.click(within(section).getAllByRole('checkbox')[0])
-    fireEvent.change(within(section).getByDisplayValue('Tortillas'), { target: { value: '  ' } })
+    fireEvent.click(within(section).getByRole('button', { name: 'Edit Tortillas' }))
+    fireEvent.change(within(section).getByRole('textbox', { name: 'Ingredient' }), { target: { value: '  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 item' }))
     await waitFor(() => expect(mockItemize).toHaveBeenCalled())
     expect(sentBody().items).toEqual([tacos('Red pepper')])
@@ -288,8 +325,8 @@ describe('ItemizeReview', () => {
     const result = { sections, created: [], bumped: [], marked: [{ date: '2026-12-21', line_index: 0, was_itemized: false }] }
     mockItemize.mockResolvedValue(result)
     renderReview([tacosMon, tacosWed, curry], onDone)
-    await waitFor(() => expect(screen.getAllByDisplayValue('Tortillas')).toHaveLength(2))
-    await screen.findByDisplayValue('Rice')
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Edit Tortillas' })).toHaveLength(2))
+    await screen.findByRole('button', { name: 'Edit Rice' })
     fireEvent.click(screen.getByRole('button', { name: 'Add 8 items' }))
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     expect(sentBody().meals).toEqual([
@@ -305,7 +342,7 @@ describe('ItemizeReview', () => {
   it('keeps the review open with an error when adding fails', async () => {
     mockItemize.mockRejectedValue(new Error('502'))
     const { onDone } = renderReview([curry])
-    await screen.findByDisplayValue('Rice')
+    await screen.findByRole('button', { name: 'Edit Rice' })
     fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(onDone).not.toHaveBeenCalled()
@@ -327,7 +364,7 @@ describe('ItemizeReview', () => {
       renderReview([salad])
       const group = await screen.findByRole('group', { name: 'Dizzy Cook dressing' })
       expect(within(screen.getByRole('region')).getByRole('heading', { name: 'Dizzy Cook dressing' })).toBeInTheDocument()
-      expect(within(group).getByDisplayValue('Olive oil')).toBeInTheDocument()
+      expect(within(group).getByRole('button', { name: 'Edit Olive oil' })).toBeInTheDocument()
       fireEvent.click(within(group).getAllByRole('checkbox')[1])
       fireEvent.click(screen.getByRole('button', { name: 'Add 2 items' }))
       await waitFor(() => expect(mockItemize).toHaveBeenCalled())
@@ -353,15 +390,17 @@ describe('ItemizeReview', () => {
       const group = await screen.findByRole('group', { name: 'Dizzy Cook dressing' })
       expect(within(group).getByText(/Couldn't load/)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Add 1 item' })).toBeEnabled()
-      fireEvent.change(screen.getByDisplayValue('Lettuce'), { target: { value: 'Romaine' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Edit Lettuce' }))
+      fireEvent.change(screen.getByRole('textbox', { name: 'Ingredient' }), { target: { value: 'Romaine' } })
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Ingredient' }), { key: 'Enter' })
       fireEvent.click(within(group).getByRole('button', { name: 'Retry' }))
-      expect(await screen.findByDisplayValue('Olive oil')).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Edit Olive oil' })).toBeInTheDocument()
       expect(mockIngredients).toHaveBeenLastCalledWith('dz', { ref: true })
-      expect(screen.getByDisplayValue('Romaine')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Edit Romaine' })).toBeInTheDocument()
       // A sub-recipe that leads back to the selection is dropped.
-      expect(screen.queryByDisplayValue('Loop')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Edit Loop' })).toBeNull()
       const nested = screen.getByRole('group', { name: 'Dizzy Cook dressing › Herb oil' })
-      expect(within(nested).getByDisplayValue('Basil')).toBeInTheDocument()
+      expect(within(nested).getByRole('button', { name: 'Edit Basil' })).toBeInTheDocument()
     })
 
     it('a Retry that finds the sub-recipe gone says so', async () => {
@@ -373,7 +412,7 @@ describe('ItemizeReview', () => {
       renderReview([salad])
       fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
       expect(await screen.findByText('No longer in Mealie')).toBeInTheDocument()
-      expect(screen.getByDisplayValue('Lettuce')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Edit Lettuce' })).toBeInTheDocument()
     })
 
     it('shows the referencing line as a hint, nested sub-recipes by path, and empty ones as No ingredients', async () => {
@@ -412,9 +451,45 @@ describe('ItemizeReview', () => {
 
     it('a recipe without references shows no subheading', async () => {
       renderReview([curry])
-      await screen.findByDisplayValue('Rice')
+      await screen.findByRole('button', { name: 'Edit Rice' })
       expect(screen.queryByRole('group')).toBeNull()
       expect(screen.queryAllByRole('heading')).toHaveLength(2)
+    })
+  })
+
+  it('adds room below the list while editing so the last row can scroll above the keyboard', async () => {
+    renderReview([curry])
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Rice' }))
+    expect(screen.getByTestId('keyboard-spacer')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }))
+    expect(screen.queryByTestId('keyboard-spacer')).toBeNull()
+  })
+
+  describe('recipe links', () => {
+    const recipes = [{ id: 'd4', slug: 'beef-tacos', name: 'Tacos' }]
+
+    it('links each recipe to Mealie and the app beside its name', async () => {
+      render(<ItemizeReview selections={[tacosMon]} recipes={recipes} publicUrl="https://m.example/" app={{ name: 'Paprika', link: 'paprika://open?url={url}' }} onBack={vi.fn()} onDone={vi.fn()} />)
+      const mealie = await screen.findByRole('link', { name: 'Open Tacos in Mealie' })
+      expect(mealie).toHaveAttribute('href', 'https://m.example/g/home/r/beef-tacos')
+      expect(mealie).toHaveAttribute('target', '_blank')
+      const app = screen.getByRole('link', { name: 'Open Tacos in Paprika' })
+      expect(app).toHaveAttribute('href', 'paprika://open?url=' + encodeURIComponent('https://m.example/g/home/r/beef-tacos'))
+      expect(app).not.toHaveAttribute('target')
+    })
+
+    it('links nested recipes too', async () => {
+      mockIngredients.mockResolvedValueOnce({ lines: ['Tortillas'], subrecipes: [{ id: 's1', name: 'Salsa', lines: ['Tomato'] }] })
+      render(<ItemizeReview selections={[tacosMon]} recipes={[...recipes, { id: 's1', slug: 'salsa', name: 'Salsa' }]} publicUrl="https://m.example" onBack={vi.fn()} onDone={vi.fn()} />)
+      const link = await screen.findByRole('link', { name: 'Open Salsa in Mealie' })
+      expect(link).toHaveAttribute('href', 'https://m.example/g/home/r/salsa')
+      expect(within(screen.getByRole('group', { name: 'Salsa' })).getByRole('link')).toBe(link)
+    })
+
+    it('shows no links without the recipe, a public URL or an app', async () => {
+      render(<ItemizeReview selections={[tacosMon, curry]} recipes={recipes} onBack={vi.fn()} onDone={vi.fn()} />)
+      await screen.findByRole('button', { name: 'Edit Rice' })
+      expect(screen.queryAllByRole('link')).toHaveLength(0)
     })
   })
 })

@@ -89,21 +89,18 @@ func (a *App) handleMealieIngredients(w http.ResponseWriter, r *http.Request, _ 
 		httpx.Detail(w, http.StatusBadGateway, "Could not reach Mealie")
 		return
 	}
-	texts, labels, qtys, details, headers := splitLines(ings.Lines)
+	out := lineFields(ings.Lines)
 	subs := make([]map[string]any, 0, len(ings.Subrecipes))
 	for _, sub := range ings.Subrecipes {
 		if sub.Err != "" {
 			log.Printf("mealie: subrecipe %q of %q: %s", sub.ID, key, sub.Err)
 		}
-		st, sl, sq, sd, sh := splitLines(sub.Lines)
-		subs = append(subs, map[string]any{
-			"id": sub.ID, "name": sub.Name, "hint": sub.Hint, "path": sub.Path,
-			"lines": st, "labels": sl, "quantities": sq, "details": sd, "headers": sh, "error": sub.Err,
-		})
+		m := lineFields(sub.Lines)
+		m["id"], m["name"], m["hint"], m["path"], m["error"] = sub.ID, sub.Name, sub.Hint, sub.Path, sub.Err
+		subs = append(subs, m)
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"lines": texts, "labels": labels, "quantities": qtys, "details": details, "headers": headers, "subrecipes": subs,
-	})
+	out["subrecipes"] = subs
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 var recipeSlugRe = regexp.MustCompile(`^[a-z0-9-]{1,200}$`)
@@ -116,17 +113,21 @@ func validRecipeKey(s string) bool {
 	return recipeSlugRe.MatchString(s)
 }
 
-// splitLines returns parallel arrays; a quantity of 0 means none is carried.
-func splitLines(lines []mealie.Line) (texts, labels []string, qtys []int, details, headers []string) {
-	texts, labels, qtys, details, headers = []string{}, []string{}, []int{}, []string{}, []string{}
+// lineFields returns parallel arrays; a quantity of 0 means none is carried.
+func lineFields(lines []mealie.Line) map[string]any {
+	texts, labels, details, headers, plurals := []string{}, []string{}, []string{}, []string{}, []string{}
+	qtys := []int{}
 	for _, l := range lines {
 		texts = append(texts, l.Text)
 		labels = append(labels, l.Label)
 		qtys = append(qtys, l.Quantity)
 		details = append(details, l.Detail)
 		headers = append(headers, l.Header)
+		plurals = append(plurals, l.Plural)
 	}
-	return texts, labels, qtys, details, headers
+	return map[string]any{
+		"lines": texts, "labels": labels, "quantities": qtys, "details": details, "headers": headers, "plurals": plurals,
+	}
 }
 
 // handleMealieSync refreshes the name table; a sync within the throttle

@@ -36,7 +36,7 @@ In the component body:
 
 - [ ] **Step 2: Run tests**
 
-Run: `npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend`
+Run: `npm run test:run --prefix frontend`
 Expected: Tests pass (MealItem tests, DayCard tests may need updates for removed props)
 
 - [ ] **Step 3: Fix any test failures from removed props**
@@ -171,7 +171,7 @@ className={`
 
 - [ ] **Step 7: Run tests**
 
-Run: `npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend`
+Run: `npm run test:run --prefix frontend`
 Fix any failures from changed props.
 
 - [ ] **Step 8: Commit**
@@ -264,7 +264,7 @@ const handleMealReorder = useCallback(async (date: string, fromIndex: number, to
 
 - [ ] **Step 2: Run tests**
 
-Run: `npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend`
+Run: `npm run test:run --prefix frontend`
 Expected: Passes (handler isn't wired up yet).
 
 - [ ] **Step 3: Commit**
@@ -391,7 +391,7 @@ Import `decodeHtmlEntities` from `../utils/html` at the top of the file if not a
 
 - [ ] **Step 5: Run tests**
 
-Run: `npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend`
+Run: `npm run test:run --prefix frontend`
 
 - [ ] **Step 6: Commit**
 
@@ -456,12 +456,12 @@ const handleMealDragStart = useCallback(() => {
 
 - [ ] **Step 4: Run tests**
 
-Run: `npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend`
+Run: `npm run test:run --prefix frontend`
 Fix any failures from removed/changed props in CalendarView tests and DayCard tests.
 
 - [ ] **Step 5: Build check**
 
-Run: `npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend`
+Run: `npm run build --prefix frontend`
 Expected: Clean build, no TypeScript errors.
 
 - [ ] **Step 6: Commit**
@@ -479,11 +479,11 @@ feat: wire up meal drag-and-drop, remove old HTML5 drag system
 
 - [ ] **Step 1: Run full frontend test suite**
 
-Run: `npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend`
+Run: `npm run test:run --prefix frontend`
 
 - [ ] **Step 2: Run full backend test suite**
 
-Run: `bash /Users/evan.callia/Desktop/meal-planner/run-tests.sh --skip-deps --backend-only`
+Run: `bash run-tests.sh --skip-deps --backend-only`
 
 - [ ] **Step 3: Fix any failures**
 
@@ -494,7 +494,7 @@ Common expected fixes:
 
 - [ ] **Step 4: Build verification**
 
-Run: `npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend`
+Run: `npm run build --prefix frontend`
 Expected: Clean build.
 
 - [ ] **Step 5: Commit**

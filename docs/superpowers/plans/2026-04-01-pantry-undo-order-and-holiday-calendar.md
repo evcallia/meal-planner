@@ -67,7 +67,7 @@ it('deleteSection undo restores the section at original position', async () => {
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/hooks/__tests__/usePantry.undo.test.ts -t "deleteSection undo restores the section" 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/hooks/__tests__/usePantry.undo.test.ts -t "deleteSection undo restores the section" 2>&1`
 
 Expected: FAIL — restored section appears at index 1 (appended to end) instead of index 0.
 
@@ -130,13 +130,13 @@ To:
 
 - [ ] **Step 4: Run the test to verify it passes**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/hooks/__tests__/usePantry.undo.test.ts -t "deleteSection undo restores the section" 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/hooks/__tests__/usePantry.undo.test.ts -t "deleteSection undo restores the section" 2>&1`
 
 Expected: PASS
 
 - [ ] **Step 5: Run all pantry undo tests to check for regressions**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/hooks/__tests__/usePantry.undo.test.ts 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/hooks/__tests__/usePantry.undo.test.ts 2>&1`
 
 Expected: All tests pass.
 
@@ -172,7 +172,7 @@ Make sure `reorderPantrySectionsAPI` is imported in `usePantry.ts` (check if it 
 
 - [ ] **Step 7: Run all pantry tests**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/hooks/__tests__/usePantry.undo.test.ts frontend/src/hooks/__tests__/usePantry.test.ts frontend/src/hooks/__tests__/usePantry.additional.test.ts frontend/src/hooks/__tests__/usePantry.offline.test.ts frontend/src/hooks/__tests__/usePantry.api-errors.test.ts 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/hooks/__tests__/usePantry.undo.test.ts frontend/src/hooks/__tests__/usePantry.test.ts frontend/src/hooks/__tests__/usePantry.additional.test.ts frontend/src/hooks/__tests__/usePantry.offline.test.ts frontend/src/hooks/__tests__/usePantry.api-errors.test.ts 2>&1`
 
 Expected: All tests pass.
 
@@ -632,7 +632,7 @@ If the broadcast constructs `events_by_date` by calling `fetch_ical_events`, hol
 
 - [ ] **Step 2: Run full test suite**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && bash run-tests.sh 2>&1`
+Run: `bash run-tests.sh 2>&1`
 
 Expected: All tests pass.
 
@@ -648,18 +648,18 @@ feat: ensure holidays included in calendar refresh broadcast
 
 - [ ] **Step 1: Run all frontend tests**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npm run test:run 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run 2>&1`
 
 Expected: All tests pass.
 
 - [ ] **Step 2: Run all backend tests**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && .venv/bin/python -m pytest tests/ 2>&1`
+Run: `.venv/bin/python -m pytest tests/ 2>&1`
 
 Expected: All tests pass.
 
 - [ ] **Step 3: Build frontend**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npm run build 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build 2>&1`
 
 Expected: Build succeeds with no TypeScript errors.

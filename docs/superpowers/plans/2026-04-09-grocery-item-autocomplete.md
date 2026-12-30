@@ -596,22 +596,22 @@ git commit -m "feat: integrate ItemAutocomplete into per-section inline add"
 
 - [ ] **Step 1: Run full frontend build**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 Expected: Build succeeds with no errors
 
 - [ ] **Step 2: Run all backend tests**
 
-Run: `/Users/evan.callia/Desktop/meal-planner/.venv/bin/python -m pytest /Users/evan.callia/Desktop/meal-planner/backend/tests/ -v 2>&1`
+Run: `.venv/bin/python -m pytest backend/tests/ -v 2>&1`
 Expected: All PASS
 
 - [ ] **Step 3: Run all frontend tests**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run --prefix <repo> 2>&1`
 Expected: All PASS
 
 - [ ] **Step 4: Rebuild and restart Docker dev server**
 
-Run: `docker-compose -f /Users/evan.callia/Desktop/meal-planner/docker-compose.yml up -d --build 2>&1`
+Run: `docker-compose -f docker-compose.yml up -d --build 2>&1`
 
 - [ ] **Step 5: Commit all remaining changes (if any)**
 

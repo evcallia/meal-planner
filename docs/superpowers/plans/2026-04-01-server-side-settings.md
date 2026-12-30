@@ -70,7 +70,7 @@ class UserSettingsUpdate(BaseModel):
 
 - [ ] **Step 3: Verify backend tests still pass**
 
-Run: `/Users/evan.callia/Desktop/meal-planner/.venv/bin/python -m pytest /Users/evan.callia/Desktop/meal-planner/tests/ -x -q 2>&1`
+Run: `.venv/bin/python -m pytest tests/ -x -q 2>&1`
 
 Expected: All tests pass (no behavioral changes yet).
 
@@ -215,7 +215,7 @@ To:
 
 - [ ] **Step 3: Run backend tests**
 
-Run: `/Users/evan.callia/Desktop/meal-planner/.venv/bin/python -m pytest /Users/evan.callia/Desktop/meal-planner/tests/ -x -q 2>&1`
+Run: `.venv/bin/python -m pytest tests/ -x -q 2>&1`
 
 Expected: All tests pass.
 
@@ -360,7 +360,7 @@ def test_put_settings_upsert(client):
 
 - [ ] **Step 4: Run backend tests**
 
-Run: `/Users/evan.callia/Desktop/meal-planner/.venv/bin/python -m pytest /Users/evan.callia/Desktop/meal-planner/tests/ -x -q 2>&1`
+Run: `.venv/bin/python -m pytest tests/ -x -q 2>&1`
 
 Expected: All tests pass including the new ones.
 
@@ -396,7 +396,7 @@ export async function putSettings(settings: Record<string, unknown>, updatedAt: 
 
 - [ ] **Step 2: Build frontend to verify TypeScript compiles**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 
 Expected: Build succeeds.
 
@@ -572,7 +572,7 @@ export function useSettings() {
 
 - [ ] **Step 2: Build frontend to verify TypeScript compiles**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 
 Expected: Build succeeds.
 
@@ -714,7 +714,7 @@ describe('useSettings', () => {
 
 - [ ] **Step 2: Run frontend tests**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run --prefix frontend 2>&1`
 
 Expected: All tests pass.
 
@@ -730,18 +730,18 @@ test: update useSettings tests for server sync and localStorage migration
 
 - [ ] **Step 1: Run all frontend tests**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run --prefix frontend 2>&1`
 
 Expected: All 556+ tests pass.
 
 - [ ] **Step 2: Run all backend tests**
 
-Run: `bash /Users/evan.callia/Desktop/meal-planner/run-tests.sh 2>&1`
+Run: `bash run-tests.sh 2>&1`
 
 Expected: All tests pass.
 
 - [ ] **Step 3: Build frontend**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 
 Expected: Build succeeds with no TypeScript errors.

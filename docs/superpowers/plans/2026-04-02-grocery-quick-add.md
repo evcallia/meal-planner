@@ -336,7 +336,7 @@ However, the "Add Items" header should show "Add your grocery list" when there a
 
 - [ ] **Step 5: Verify build compiles**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build --prefix frontend 2>&1`
 Expected: Build succeeds with no TypeScript errors.
 
 - [ ] **Step 6: Commit**
@@ -550,7 +550,7 @@ it('paste toggle switches to textarea and back', () => {
 
 - [ ] **Step 7: Run tests**
 
-Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run --prefix /Users/evan.callia/Desktop/meal-planner/frontend 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run --prefix frontend 2>&1`
 Expected: All tests pass.
 
 - [ ] **Step 8: Commit**

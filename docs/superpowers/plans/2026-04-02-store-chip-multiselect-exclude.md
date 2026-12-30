@@ -183,7 +183,7 @@ describe('StoreFilterBar', () => {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreFilterBar.test.tsx 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreFilterBar.test.tsx 2>&1`
 Expected: FAIL — props don't match new interface yet.
 
 - [ ] **Step 3: Update StoreFilterBar props and implementation**
@@ -298,7 +298,7 @@ Update None chip — replace `activeStoreId === NONE_STORE_ID` with `selectedSto
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreFilterBar.test.tsx 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreFilterBar.test.tsx 2>&1`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -420,7 +420,7 @@ describe('exclude in edit popover', () => {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreFilterBar.test.tsx 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreFilterBar.test.tsx 2>&1`
 Expected: FAIL — "Exclude from list" text not found.
 
 - [ ] **Step 3: Add exclude/include button to edit popover**
@@ -474,7 +474,7 @@ In `StoreFilterBar.tsx`, update the edit popover section (after the `<input>` an
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreFilterBar.test.tsx 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreFilterBar.test.tsx 2>&1`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -663,7 +663,7 @@ Replace the `<StoreFilterBar>` usage (around line 411):
 
 - [ ] **Step 6: Run build to verify no type errors**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx tsc --noEmit 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx tsc --noEmit 2>&1`
 Expected: No errors (or only pre-existing ones unrelated to this change).
 
 - [ ] **Step 7: Commit**
@@ -697,7 +697,7 @@ In the kebab menu dropdown (after the "Copy list" button, before "Clear checked"
 
 - [ ] **Step 2: Verify visually (manual)**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npm run build 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build 2>&1`
 Expected: Build succeeds.
 
 - [ ] **Step 3: Commit**
@@ -723,7 +723,7 @@ Read `frontend/src/components/__tests__/StoreFilterBar.additional.test.tsx` and 
 
 - [ ] **Step 2: Run all StoreFilterBar tests**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreFilterBar 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreFilterBar 2>&1`
 Expected: All PASS.
 
 - [ ] **Step 3: Commit**
@@ -758,7 +758,7 @@ it('clear button has red styling and visible text', () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreAutocomplete.test.tsx 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreAutocomplete.test.tsx 2>&1`
 Expected: FAIL — no button with name "remove store".
 
 - [ ] **Step 3: Update the clear button styling**
@@ -791,7 +791,7 @@ it('clearing selected store calls onSelect(null)', () => {
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreAutocomplete.test.tsx 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npx vitest run frontend/src/components/__tests__/StoreAutocomplete.test.tsx 2>&1`
 Expected: PASS
 
 - [ ] **Step 6: Commit**
@@ -809,12 +809,12 @@ git commit -m "feat: style store clear button with red X for better visibility"
 
 - [ ] **Step 1: Run all frontend tests**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npm run test:run 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run test:run 2>&1`
 Expected: All PASS. If any fail, fix them before proceeding.
 
 - [ ] **Step 2: Run build**
 
-Run: `cd /Users/evan.callia/Desktop/meal-planner && export PATH="/opt/homebrew/bin:$PATH" && npm run build 2>&1`
+Run: `export PATH="/opt/homebrew/bin:$PATH" && npm run build 2>&1`
 Expected: Build succeeds with no errors.
 
 - [ ] **Step 3: Final commit if any fixes were needed**

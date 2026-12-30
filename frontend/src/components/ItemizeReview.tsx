@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ApiError, getMealieIngredients, itemizeGroceries, type ItemizeResult, type MealieSubrecipe } from '../api/client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, getMealieIngredients, itemizeGroceries, type ItemizeResult, type MealieRecipe, type MealieSubrecipe } from '../api/client';
+import { appRecipeUrl, recipeUrl } from '../utils/mealieLink';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { useScrollIntoViewOnEdit } from '../hooks/useScrollIntoViewOnEdit';
 
 export interface ItemizeMealLine {
   date: string;
@@ -20,12 +22,14 @@ interface ReviewLine {
   ticked: boolean;
   // Mealie's food label for the original line; kept when the text is edited.
   label: string;
-  // Set only for a line Mealie gave a count; digits only, at most MAX_QUANTITY.
-  qty?: string;
+  // How many to add, 1 to MAX_QUANTITY; Mealie's count when it gave one.
+  qty: number;
   // Mealie's text with measurements, shown under the line.
   detail?: string;
   // A section header from the recipe, shown above the line.
   header?: string;
+  // Mealie's plural name, shown instead of text for a count above one until the text is edited.
+  plural?: string;
 }
 
 // The recipe's own lines (sub false) or a referenced recipe's; lines are attributed to recipeId.
@@ -49,8 +53,17 @@ type SectionState =
   | { status: 'gone' }
   | { status: 'loaded'; groups: LineGroup[] };
 
+export interface RecipeApp {
+  name: string;
+  link: string;
+}
+
 interface ItemizeReviewProps {
   selections: ItemizeSelection[];
+  // Synced recipes, for the Mealie and app links beside each recipe's name.
+  recipes?: MealieRecipe[];
+  publicUrl?: string;
+  app?: RecipeApp;
   onBack: () => void;
   // added: the number of lines sent.
   onDone: (result: ItemizeResult, added: number) => void;
@@ -65,27 +78,19 @@ export function formatMealDate(date: string): string {
 const MAX_QUANTITY = 999;
 const MAX_ITEMS = 500;
 
-type LineSource = Pick<MealieSubrecipe, 'lines' | 'labels' | 'quantities' | 'details' | 'headers'>;
+type LineSource = Pick<MealieSubrecipe, 'lines' | 'labels' | 'quantities' | 'details' | 'headers' | 'plurals'>;
 
-const toLines = ({ lines, labels, quantities, details, headers }: LineSource): ReviewLine[] =>
+const toLines = ({ lines, labels, quantities, details, headers, plurals }: LineSource): ReviewLine[] =>
   lines.map((text, i) => {
     const q = quantities?.[i] ?? 0;
     const detail = details?.[i]?.trim();
     const header = headers?.[i]?.trim();
+    const plural = plurals?.[i]?.trim();
     return {
-      text, ticked: true, label: labels?.[i]?.trim() ?? '',
-      ...(q > 0 ? { qty: String(q) } : {}), ...(detail ? { detail } : {}), ...(header ? { header } : {}),
+      text, ticked: true, label: labels?.[i]?.trim() ?? '', qty: Math.min(Math.max(q, 1), MAX_QUANTITY),
+      ...(detail ? { detail } : {}), ...(header ? { header } : {}), ...(plural ? { plural } : {}),
     };
   });
-
-// Keeps digits only and clamps to MAX_QUANTITY, so the box shows what is sent.
-function cleanQuantity(value: string): string {
-  const digits = value.replace(/\D/g, '');
-  return digits !== '' && Number(digits) > MAX_QUANTITY ? String(MAX_QUANTITY) : digits;
-}
-
-// A count box left blank or 0 blocks Add while its line is ticked.
-const badQuantity = (l: ReviewLine) => l.qty !== undefined && !(Number(l.qty) >= 1);
 
 let nextGid = 0;
 
@@ -116,14 +121,37 @@ function subGroups(subs: MealieSubrecipe[], path: string[], ancestors: string[])
   return out;
 }
 
+const LINK_CHIP = 'shrink-0 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600';
+
+function RecipeLinks({ recipe, name, publicUrl, app }: { recipe?: MealieRecipe; name: string; publicUrl: string; app?: RecipeApp }) {
+  if (!recipe) return null;
+  const mealieHref = recipeUrl(recipe, publicUrl);
+  const appHref = app ? appRecipeUrl(app.link, recipe.slug, mealieHref) : '';
+  return (
+    <>
+      {mealieHref && (
+        <a href={mealieHref} target="_blank" rel="noopener" aria-label={`Open ${name} in Mealie`} className={LINK_CHIP}>Mealie</a>
+      )}
+      {app && appHref && (
+        // No target: a new tab for an app scheme is left blank in a standalone PWA.
+        <a href={appHref} aria-label={`Open ${name} in ${app.name}`} className={LINK_CHIP}>{app.name}</a>
+      )}
+    </>
+  );
+}
+
 // An emptied line counts as unticked.
 const isSent = (l: ReviewLine) => l.ticked && l.text.trim() !== '';
 
-export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps) {
+export function ItemizeReview({ selections, recipes, publicUrl = '', app, onBack, onDone }: ItemizeReviewProps) {
   const isOnline = useOnlineStatus();
   const [states, setStates] = useState<Record<string, SectionState>>({});
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState(false);
+  // The line being edited, and what it held before, so Escape can put it back.
+  const [editing, setEditing] = useState<{ key: string; gid: number; index: number; before: ReviewLine } | null>(null);
+  const editRef = useRef<HTMLDivElement>(null);
+  useScrollIntoViewOnEdit(editRef, editing !== null);
 
   const load = useCallback((sel: ItemizeSelection) => {
     setStates(prev => ({ ...prev, [sel.key]: { status: 'loading' } }));
@@ -181,7 +209,7 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   });
   // Each line is attributed to the recipe it was reviewed under, edited or not.
   const items = loaded.flatMap(({ groups }) => groups.flatMap(g => g.lines.filter(isSent).map(l => {
-    const quantity = l.qty === undefined ? 1 : Number(l.qty);
+    const quantity = l.qty;
     return {
       name: l.text.trim(), recipe_id: g.recipeId, recipe_name: g.name,
       ...(l.label ? { category: l.label } : {}),
@@ -192,7 +220,6 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
   const meals = loaded.flatMap(({ sel }) => (sel.meal ? [sel.meal] : []))
     .filter((m, i, all) => all.findIndex(o => o.date === m.date && o.line_index === m.line_index) === i);
   const count = items.length;
-  const invalid = loaded.some(({ groups }) => groups.some(g => g.lines.some(l => isSent(l) && badQuantity(l))));
   const tooMany = count > MAX_ITEMS || meals.length > MAX_ITEMS;
 
   const add = async () => {
@@ -222,10 +249,13 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
           const label = sel.meal ? `${sel.name}, ${formatMealDate(sel.meal.date)}` : sel.name;
           return (
             <section key={sel.key} aria-label={label} className="glass rounded-lg p-3">
-              <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
-                {sel.name}
-                {sel.meal && <span className="ml-2 font-normal text-gray-500 dark:text-gray-400">{formatMealDate(sel.meal.date)}</span>}
-              </h3>
+              <div className="flex items-start gap-2 mb-2">
+                <h3 className="flex-1 min-w-0 text-sm font-semibold text-gray-800 dark:text-gray-200">
+                  {sel.name}
+                  {sel.meal && <span className="ml-2 font-normal text-gray-500 dark:text-gray-400">{formatMealDate(sel.meal.date)}</span>}
+                </h3>
+                <RecipeLinks recipe={recipes?.find(x => x.id === sel.recipeId)} name={sel.name} publicUrl={publicUrl} app={app} />
+              </div>
               {s.status === 'loading' && (
                 <div className="flex justify-center py-3" aria-label="Loading ingredients">
                   <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-500" />
@@ -254,7 +284,10 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
                   style={g.sub ? { marginLeft: `${g.path.length * 0.75}rem` } : undefined}
                 >
                   {g.sub && (
-                    <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{title}</h4>
+                    <div className="mt-3 mb-1 flex items-start gap-2">
+                      <h4 className="flex-1 min-w-0 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{title}</h4>
+                      <RecipeLinks recipe={recipes?.find(x => x.id === g.recipeId)} name={g.name} publicUrl={publicUrl} app={app} />
+                    </div>
                   )}
                   {g.sub && g.hint && (
                     <p className="text-xs italic text-gray-500 dark:text-gray-400">{g.hint}</p>
@@ -306,33 +339,89 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
                           {line.header && (
                             <p className={`${i > 0 ? 'mt-3' : ''} mb-1 text-xs font-semibold text-gray-600 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700`}>{line.header}</p>
                           )}
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              aria-label="Include"
-                              checked={isSent(line)}
-                              onChange={e => updateLine(sel.key, g.gid, i, { ticked: e.target.checked })}
-                              className="w-4 h-4"
-                            />
-                            {line.qty !== undefined && (
+                          {editing?.key === sel.key && editing.gid === g.gid && editing.index === i ? (
+                            <div
+                              ref={editRef}
+                              // Leaving the row (not moving between its controls) ends the edit.
+                              onBlur={e => { if (!editRef.current?.contains(e.relatedTarget as Node)) setEditing(null); }}
+                              className="flex items-center gap-2"
+                            >
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label="Decrease quantity"
+                                  // Keeps focus in the name field, so the tap doesn't end the edit.
+                                  onMouseDown={e => e.preventDefault()}
+                                  onClick={() => updateLine(sel.key, g.gid, i, { qty: Math.max(1, line.qty - 1) })}
+                                  className="w-7 h-7 flex items-center justify-center rounded-sm bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-500 text-sm font-bold"
+                                >
+                                  −
+                                </button>
+                                <span aria-label="Quantity" className="w-8 text-center text-sm font-medium text-blue-600 dark:text-blue-400">
+                                  {line.qty}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label="Increase quantity"
+                                  onMouseDown={e => e.preventDefault()}
+                                  onClick={() => updateLine(sel.key, g.gid, i, { qty: Math.min(MAX_QUANTITY, line.qty + 1) })}
+                                  className="w-7 h-7 flex items-center justify-center rounded-sm bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-500 text-sm font-bold"
+                                >
+                                  +
+                                </button>
+                              </div>
                               <input
                                 type="text"
-                                inputMode="numeric"
-                                aria-label="Quantity"
-                                aria-invalid={isSent(line) && badQuantity(line)}
-                                value={line.qty}
-                                onChange={e => updateLine(sel.key, g.gid, i, { qty: cleanQuantity(e.target.value) })}
-                                className={`w-10 px-1 py-1 text-sm text-center rounded border ${isSent(line) && badQuantity(line) ? 'border-red-500 dark:border-red-400' : 'border-gray-200 dark:border-gray-700'} bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
+                                aria-label="Ingredient"
+                                autoFocus
+                                value={line.text}
+                                onChange={e => updateLine(sel.key, g.gid, i, { text: e.target.value, plural: undefined })}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter') setEditing(null);
+                                  if (e.key === 'Escape') {
+                                    updateLine(sel.key, g.gid, i, editing.before);
+                                    setEditing(null);
+                                  }
+                                }}
+                                className="flex-1 min-w-0 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-sm text-sm py-0.5 px-2 text-gray-900 dark:text-gray-100 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                               />
-                            )}
-                            <input
-                              type="text"
-                              aria-label="Ingredient"
-                              value={line.text}
-                              onChange={e => updateLine(sel.key, g.gid, i, { text: e.target.value })}
-                              className={`flex-1 min-w-0 px-2 py-1 text-sm rounded border border-transparent focus:border-gray-300 dark:focus:border-gray-600 bg-transparent text-gray-900 dark:text-gray-100 focus:outline-hidden ${isSent(line) ? '' : 'text-gray-400 dark:text-gray-500 line-through'}`}
-                            />
-                          </div>
+                              <button
+                                type="button"
+                                aria-label="Cancel edit"
+                                onMouseDown={e => e.preventDefault()}
+                                onClick={() => {
+                                  updateLine(sel.key, g.gid, i, editing.before);
+                                  setEditing(null);
+                                }}
+                                className="w-7 h-7 shrink-0 flex items-center justify-center rounded-sm text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                              >
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                aria-label="Include"
+                                checked={isSent(line)}
+                                onChange={e => updateLine(sel.key, g.gid, i, { ticked: e.target.checked })}
+                                className="w-4 h-4"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Edit ${line.text}`}
+                                onClick={() => setEditing({ key: sel.key, gid: g.gid, index: i, before: line })}
+                                className={`flex-1 min-w-0 px-2 py-1 text-left text-sm wrap-break-word ${isSent(line) ? 'text-gray-900 dark:text-gray-100' : 'text-gray-400 dark:text-gray-500 line-through'}`}
+                              >
+                                {line.qty > 1 && (
+                                  <span className={`font-medium ${isSent(line) ? 'text-blue-600 dark:text-blue-400' : ''}`}>({line.qty}){' '}</span>
+                                )}
+                                {line.qty > 1 && line.plural ? line.plural : line.text}
+                              </button>
+                            </div>
+                          )}
                           {line.detail && (
                             <p className="ml-6 px-2 text-xs text-gray-500 dark:text-gray-400">{line.detail}</p>
                           )}
@@ -346,6 +435,8 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
             </section>
           );
         })}
+        {/* Room to scroll the last rows above the keyboard. */}
+        {editing && <div data-testid="keyboard-spacer" aria-hidden="true" className="h-[60vh]" />}
       </div>
       <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700 space-y-2">
         {tooMany && (
@@ -356,7 +447,7 @@ export function ItemizeReview({ selections, onBack, onDone }: ItemizeReviewProps
         )}
         <button
           onClick={add}
-          disabled={!isOnline || adding || count === 0 || invalid || tooMany}
+          disabled={!isOnline || adding || count === 0 || tooMany}
           className="w-full py-2 text-sm font-medium text-white bg-blue-500 hover:bg-blue-600 disabled:bg-gray-300 dark:disabled:bg-gray-600 rounded-lg transition-colors"
         >
           Add {count} {count === 1 ? 'item' : 'items'}
