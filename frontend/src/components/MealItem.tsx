@@ -20,6 +20,9 @@ interface MealItemProps {
   dragHandleMouseDown?: (e: React.MouseEvent) => void;
   // Mealie links by recipe id: Open in Mealie uses recipeUrls[id], else the link's own href.
   recipeUrls?: Record<string, string | undefined>;
+  // Open in <appName> link per recipe id; absent ids get no link.
+  appName?: string;
+  appUrls?: Record<string, string | undefined>;
   onUnlinkRecipe?: (id: string) => void;
   // Recipes no longer in Mealie: shown as plain text, with only Unlink.
   missingRecipeIds?: string[];
@@ -28,8 +31,8 @@ interface MealItemProps {
 }
 
 const SWIPE_THRESHOLD = 50;
-// Menu size before it has been measured: its min width and about two rows.
-const RECIPE_MENU_SIZE = { width: 160, height: 88 };
+// Menu size before it has been measured: its min width and one recipe.
+const RECIPE_MENU_SIZE = { width: 200, height: 64 };
 const SWIPE_MAX = 80;
 
 const ID_CLASS = /(?:^|\s)mr-([A-Za-z0-9-]+)(?=\s|$)/;
@@ -66,6 +69,8 @@ export function MealItem({
   bgClass = 'bg-transparent',
   dragHandleMouseDown,
   recipeUrls,
+  appName,
+  appUrls,
   onUnlinkRecipe,
   missingRecipeIds,
   showRecipes = true,
@@ -82,7 +87,12 @@ export function MealItem({
   }, [decodedHtml, plainKey]);
   const entries = recipes.map(r => {
     const missing = missingKey.split(' ').includes(r.id);
-    return { ...r, missing, href: missing ? null : recipeUrls?.[r.id] || hrefs.get(r.id) || null };
+    return {
+      ...r,
+      missing,
+      href: missing ? null : recipeUrls?.[r.id] || hrefs.get(r.id) || null,
+      appHref: missing || !appName ? null : appUrls?.[r.id] || null,
+    };
   });
   const hasRecipe = entries.length > 0;
   const allMissing = hasRecipe && entries.every(e => e.missing);
@@ -98,37 +108,55 @@ export function MealItem({
     setRecipeMenu(m => (m ? null : { anchor: { left, right, top, bottom } }));
   };
 
-  // One recipe's menu rows; named rows tell same-labelled items of several recipes apart.
-  const recipeMenuItems = (e: typeof entries[number], named: boolean) => (
-    <>
-      {e.missing && (
-        <p className="px-3 py-2 text-gray-400 dark:text-gray-500">Not in Mealie</p>
-      )}
-      {e.href && (
-        <a
-          role="menuitem"
-          href={e.href}
-          target="_blank"
-          rel="noopener"
-          aria-label={named ? `Open ${e.name} in Mealie` : undefined}
-          onClick={() => setRecipeMenu(null)}
-          className="block px-3 py-2 [-webkit-touch-callout:none] text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-        >
-          Open in Mealie
-        </a>
-      )}
-      {onUnlinkRecipe && (
-        <button
-          type="button"
-          role="menuitem"
-          aria-label={named ? `Unlink ${e.name}` : undefined}
-          onClick={() => { setRecipeMenu(null); onUnlinkRecipe(e.id); }}
-          className="w-full text-left px-3 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-        >
-          Unlink
-        </button>
-      )}
-    </>
+  const chipClass = 'px-3 py-1.5 rounded-full text-sm font-medium [-webkit-touch-callout:none] bg-gray-100 text-gray-800 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600';
+
+  // One recipe: its name, then its actions as one row of buttons.
+  const recipeMenuGroup = (e: typeof entries[number]) => (
+    <div key={e.id} role="group" aria-label={e.name} className="px-3 py-2 border-t first:border-t-0 border-gray-200 dark:border-gray-700">
+      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 truncate">{e.name}</p>
+      <div className="mt-1.5 flex items-center gap-1.5">
+        {e.missing && <span className="text-xs text-gray-400 dark:text-gray-500">Not in Mealie</span>}
+        {e.href && (
+          <a
+            role="menuitem"
+            href={e.href}
+            target="_blank"
+            rel="noopener"
+            aria-label={`Open ${e.name} in Mealie`}
+            onClick={() => setRecipeMenu(null)}
+            className={chipClass}
+          >
+            Mealie
+          </a>
+        )}
+        {e.appHref && (
+          // No target: a new tab for an app scheme is left blank in a standalone PWA.
+          <a
+            role="menuitem"
+            href={e.appHref}
+            aria-label={`Open ${e.name} in ${appName}`}
+            onClick={() => setRecipeMenu(null)}
+            className={chipClass}
+          >
+            {appName}
+          </a>
+        )}
+        {onUnlinkRecipe && (
+          <button
+            type="button"
+            role="menuitem"
+            aria-label={`Unlink ${e.name}`}
+            title="Unlink"
+            onClick={() => { setRecipeMenu(null); onUnlinkRecipe(e.id); }}
+            className="ml-auto p-1.5 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:text-gray-500 dark:hover:text-gray-300 dark:hover:bg-gray-700"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.19 8.688a4.5 4.5 0 0 1 1.242 7.244l-4.5 4.5a4.5 4.5 0 0 1-6.364-6.364l1.757-1.757m13.35-.622 1.757-1.757a4.5 4.5 0 0 0-6.364-6.364l-4.5 4.5a4.5 4.5 0 0 0 1.242 7.244M3 3l18 18" />
+            </svg>
+          </button>
+        )}
+      </div>
+    </div>
   );
 
   // Re-places the menu with its real size once it has rendered.
@@ -350,20 +378,13 @@ export function MealItem({
             ref={recipeMenuRef}
             role="menu"
             style={{ position: 'fixed', top: recipeMenuSpot?.top, left: recipeMenuSpot?.left }}
-            className="z-60 glass-menu rounded-md py-1 min-w-[160px] max-w-[min(18rem,calc(100vw-16px))] text-sm shadow-lg"
+            className="z-60 glass-menu rounded-md min-w-[200px] max-w-[min(18rem,calc(100vw-16px))] text-sm shadow-lg"
             // Portal events still bubble through the React tree to the swipe/drag handlers.
             onClick={e => e.stopPropagation()}
             onTouchStart={e => e.stopPropagation()}
             onMouseDown={e => e.stopPropagation()}
           >
-            {entries.length === 1
-              ? recipeMenuItems(entries[0], false)
-              : entries.map(e => (
-                <div key={e.id} role="group" aria-label={e.name} className="border-t first:border-t-0 border-gray-200 dark:border-gray-700">
-                  <p className="px-3 pt-2 pb-1 text-xs font-semibold text-gray-500 dark:text-gray-400 truncate">{e.name}</p>
-                  {recipeMenuItems(e, true)}
-                </div>
-              ))}
+            {entries.map(recipeMenuGroup)}
           </div>,
           document.body
         )}

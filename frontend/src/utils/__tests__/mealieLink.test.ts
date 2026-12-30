@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { linkHtml, lineRecipeIds, lineRecipes, recipeMissing, splitSeparator, unlinkLine } from '../mealieLink';
+import { appRecipeUrl, linkHtml, recipeSlugFromUrl, lineRecipeIds, lineRecipes, recipeMissing, splitSeparator, unlinkLine } from '../mealieLink';
 
 const recipe = { id: 'abc-123', slug: 'pad-thai', name: 'Pad Thai' };
 
@@ -105,3 +105,39 @@ describe('mealieLink with several recipes on a line', () => {
   });
 });
 
+
+describe('appRecipeUrl', () => {
+  const r = { id: 'd4', slug: 'tacos-al-pastor', name: 'Tacos' }
+  const mealie = 'https://mealie.example/g/home/r/tacos-al-pastor'
+
+  it('fills {slug}', () => {
+    expect(appRecipeUrl('meshi://recipe/{slug}', r.slug, mealie)).toBe('meshi://recipe/tacos-al-pastor')
+  })
+
+  it('fills {url} percent-encoded', () => {
+    expect(appRecipeUrl('meshi://recipe?url={url}', r.slug, mealie))
+      .toBe('meshi://recipe?url=https%3A%2F%2Fmealie.example%2Fg%2Fhome%2Fr%2Ftacos-al-pastor')
+  })
+
+  it('appends the slug to a template with no placeholder', () => {
+    expect(appRecipeUrl(' meshi://recipe/ ', r.slug, mealie)).toBe('meshi://recipe/tacos-al-pastor')
+  })
+
+  it('returns empty for a blank or script template, or {url} without a Mealie URL', () => {
+    expect(appRecipeUrl('  ', r.slug, mealie)).toBe('')
+    expect(appRecipeUrl('javascript:alert(1)//{slug}', r.slug, mealie)).toBe('')
+    expect(appRecipeUrl('meshi://recipe?url={url}', r.slug, '')).toBe('')
+  })
+})
+
+describe('recipeSlugFromUrl', () => {
+  it('reads the slug from a Mealie recipe URL', () => {
+    expect(recipeSlugFromUrl('https://mealie.example/g/home/r/tacos-al-pastor')).toBe('tacos-al-pastor')
+    expect(recipeSlugFromUrl('https://mealie.example/g/home/r/caf%C3%A9-au-lait/?x=1')).toBe('café-au-lait')
+  })
+
+  it('returns empty for other URLs', () => {
+    expect(recipeSlugFromUrl('https://mealie.example/g/home')).toBe('')
+    expect(recipeSlugFromUrl('')).toBe('')
+  })
+})

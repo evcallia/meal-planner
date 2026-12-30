@@ -81,7 +81,7 @@ describe('CalendarView undo of Mealie links', () => {
     const menuButton = await within(await findCard()).findByRole('button', { name: 'Recipe link' });
 
     fireEvent.click(menuButton);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Unlink' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Unlink / }));
     await waitFor(() => expect(lastSaved()).toBe('Pizza<div>Tacos night</div>'));
     expect(within(card()).queryByRole('button', { name: 'Recipe link' })).toBeNull();
 
