@@ -85,15 +85,13 @@ docker compose down        # NEVER -v
 - Prod isolation is a separate, unaffected concern: prod is the `meal-planner` container behind `meal-planner.evancallia.com` plus `shared-postgres`, which the dev stack never touches regardless of compose project name
 - Only one dev stack can hold the `meal-planner-dev` Traefik router or host port 5432 at a time
 
-## Releasing and deploying to prod
-Every step, in order. A release is not done until prod runs it and the GitHub Release exists.
+## Releasing
+Every step, in order. A release is not done until the GitHub Release exists and its image is published.
 
 1. **Version bump in the release PR:** `docker-compose.yml` (`${APP_VERSION:-vX.Y.Z}`) and the README's Docker Hub line, together. Minor for features, patch for fixes.
-2. **PR → green CI → merge.** Tests run on `ubuntu-latest`; don't merge on red or pending without the user's say-so.
-3. **GitHub Release, not just a tag:** `gh release create vX.Y.Z --target main --title vX.Y.Z --notes-file <notes>`. Notes follow the earlier releases: one summary line, `## Features` / `## Fixes` / `## Dependencies`, then `**Full changelog:** https://github.com/evcallia/meal-planner/compare/<prev>...vX.Y.Z`. Creating the release pushes the tag, and the tag triggers `release.yml`, which builds and pushes `evcallia/meal-planner:vX.Y.Z` to Docker Hub. A bare `git push origin vX.Y.Z` builds the image but leaves no Release.
-4. **Wait for the Release workflow** to finish (`gh run list --workflow release.yml`) before deploying; prod pulls the image from Docker Hub.
-5. **Deploy via `local_docker`:** PR bumping the image tag in `compose/mealplanner.yml`, merge it, then on homelab-vm in the live checkout `~/projects/local_docker`: `git pull --ff-only && bin/dc -s mealplanner up -d meal-planner`. Never from a worktree (see that repo's CLAUDE.md).
-6. **Verify prod:** container running the new tag (`docker ps --filter name=^meal-planner$`), `/api/health` 200, clean logs. If the release touched `internal/recipeimport` or the Mealie client, also confirm the photo-import processor is idle and error-free in the logs.
+2. **PR → green CI → merge.** Don't merge on red or pending CI without the user's say-so.
+3. **GitHub Release, not just a tag:** `gh release create vX.Y.Z --target main --title vX.Y.Z --notes-file <notes>`. Notes follow the earlier releases: one summary line, `## Features` / `## Fixes` / `## Dependencies`, then `**Full changelog:** https://github.com/evcallia/meal-planner/compare/<prev>...vX.Y.Z`. Creating the release pushes the tag, which triggers `release.yml` to build and push `evcallia/meal-planner:vX.Y.Z`. A bare `git push origin vX.Y.Z` builds the image but leaves no Release.
+4. **Wait for the Release workflow** to finish (`gh run list --workflow release.yml`) before any deployment pulls the new tag.
 
 ## Adding or changing a setting
 **The app reading a new environment variable is the first of five places it has to land, not the last.** The Recipe Keeper and metrics settings shipped having reached the app and about half the rest, which is how `RECIPE_KEEPER_IDLE_POLL_SECONDS` and `METRICS_PORT` ended up impossible to configure through Docker at all — the app's own defaults were the only reachable values:
