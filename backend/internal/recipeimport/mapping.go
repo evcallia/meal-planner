@@ -140,15 +140,22 @@ func legacyIngredients(r RecipeResult) ([]MealieIngredient, []string) {
 var (
 	saltRe   = regexp.MustCompile(`(?i)^(?:(?:kosher|sea|flaky|fine|coarse|table)\s+)*(?:sea\s+)?salt$`)
 	pepperRe = regexp.MustCompile(`(?i)^(?:(?:freshly|fresh|cracked|ground|black)\s+)*pepper$`)
+	oilRe    = regexp.MustCompile(`(?i)^(?:(?:vegetable|avocado|canola|grapeseed|neutral|mild|high-heat|cooking)\s+)+oil(\s+spray)?$`)
 )
 
-// CanonicalFood folds every plain salt into Salt and plain pepper into Black Pepper.
+// CanonicalFood folds every plain salt into Salt, plain pepper into Black Pepper,
+// and neutral cooking oils (vegetable, avocado, canola…) into Olive Oil.
 func CanonicalFood(food string) string {
 	switch {
 	case saltRe.MatchString(food):
 		return "Salt"
 	case pepperRe.MatchString(food):
 		return "Black Pepper"
+	case oilRe.MatchString(food):
+		if oilRe.FindStringSubmatch(food)[1] != "" {
+			return "Olive Oil Spray"
+		}
+		return "Olive Oil"
 	}
 	return food
 }

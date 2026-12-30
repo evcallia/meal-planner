@@ -178,6 +178,11 @@ func TestCanonicalFood(t *testing.T) {
 		"Kosher Salt": "Salt", "Flaky Sea Salt": "Salt", "Sea Salt": "Salt", "Salt": "Salt",
 		"Pepper": "Black Pepper", "Freshly Ground Pepper": "Black Pepper", "Black Pepper": "Black Pepper",
 		"Garlic Salt": "Garlic Salt", "Red Pepper": "Red Pepper", "Salted Butter": "Salted Butter",
+		"Vegetable Oil": "Olive Oil", "avocado oil": "Olive Oil", "Avocado Oil Spray": "Olive Oil Spray",
+		"Vegetable Oil Spray": "Olive Oil Spray", "Coconut Oil": "Coconut Oil", "Ghee": "Ghee",
+		"Sesame Oil": "Sesame Oil", "Olive Oil": "Olive Oil", "Canola Oil": "Olive Oil",
+		"Grapeseed Oil": "Olive Oil", "Neutral Cooking Oil": "Olive Oil", "High-Heat Oil": "Olive Oil",
+		"Canola Oil Spray": "Olive Oil Spray", "Peanut Oil": "Peanut Oil", "Chili Oil": "Chili Oil",
 	}
 	for in, want := range cases {
 		if got := CanonicalFood(in); got != want {
